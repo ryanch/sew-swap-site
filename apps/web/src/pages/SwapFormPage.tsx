@@ -24,15 +24,21 @@ export default function SwapFormPage() {
   const [canEdit, setCanEdit] = useState(true);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [savedTitle, setSavedTitle] = useState('');
+  const [published, setPublished] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [typed, setTyped] = useState('');
 
   useEffect(() => {
     if (!swapId) return;
     // A load that finishes after cleanup (StrictMode runs effects twice) must not overwrite what was typed.
     let stale = false;
     api<{ swap: Swap; canEdit: boolean }>(`/api/swaps/${swapId}`)
-      .then(({ swap: { swapId: _id, makersPublishedAt: _published, swapperCount: _count, ...rest }, canEdit }) => {
+      .then(({ swap: { swapId: _id, makersPublishedAt: publishedAt, swapperCount: _count, ...rest }, canEdit }) => {
         if (stale) return;
         setForm(rest);
+        setSavedTitle(rest.title);
+        setPublished(!!publishedAt);
         setCanEdit(canEdit);
       })
       .catch((e) => !stale && setError(e.message))
@@ -54,6 +60,18 @@ export default function SwapFormPage() {
         body: form,
       });
       navigate(`/swaps/${res.swap.swapId}`);
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    setBusy(true);
+    setError('');
+    try {
+      await api(`/api/swaps/${swapId}`, { method: 'DELETE', body: { confirmTitle: typed } });
+      navigate('/manage/swaps');
     } catch (err) {
       setError((err as Error).message);
       setBusy(false);
@@ -106,6 +124,30 @@ export default function SwapFormPage() {
           {swapId ? 'Save changes' : 'Create swap'}
         </button>
       </form>
+      {swapId && !deleting && (
+        <button type="button" className="danger" onClick={() => setDeleting(true)}>
+          Delete swap…
+        </button>
+      )}
+      {swapId && deleting && (
+        <div className="stack" role="group" aria-label="Delete swap">
+          <p>
+            <strong>This can't be undone.</strong> Everyone who signed up, every pairing and all tracking for this swap will be
+            removed{published ? ', even though makers have already been told their partners' : ''}. Emails already sent stay in
+            people's email logs.
+          </p>
+          <label htmlFor="confirmTitle">
+            Type <strong>{savedTitle}</strong> to confirm
+          </label>
+          <input id="confirmTitle" autoComplete="off" value={typed} onChange={(e) => setTyped(e.target.value)} />
+          <button type="button" className="danger" disabled={busy || typed.trim() !== savedTitle} onClick={remove}>
+            Delete this swap for good
+          </button>
+          <button type="button" disabled={busy} onClick={() => { setDeleting(false); setTyped(''); }}>
+            Cancel
+          </button>
+        </div>
+      )}
     </main>
   );
 }

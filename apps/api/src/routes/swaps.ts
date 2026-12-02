@@ -267,4 +267,36 @@ export async function swapRoutes(app: FastifyInstance) {
       return { swap: await getSwap(swapId) };
     },
   );
+
+  // Removes the swap with its members, pods and pairings. Past emails stay in each person's log.
+  // The body must repeat the swap's title, so a stray request can't delete one.
+  app.delete<{ Params: { swapId: string }; Body: { confirmTitle: string } }>(
+    '/api/swaps/:swapId',
+    {
+      ...auth,
+      schema: {
+        params: swapParamsSchema,
+        body: { type: 'object', required: ['confirmTitle'], properties: { confirmTitle: { type: 'string' } } },
+      },
+    },
+    async (req, reply) => {
+      const { swapId } = req.params;
+      const swap = await getSwap(swapId);
+      if (!swap) return reply.code(404).send({ error: 'That swap was not found.' });
+      if (!(await canManage(req.user!, swapId))) {
+        return reply.code(403).send({ error: "You can't delete this swap." });
+      }
+      if (req.body.confirmTitle.trim() !== swap.title) {
+        return reply.code(400).send({ error: 'Type the swap title exactly to delete it.' });
+      }
+      const related = await Promise.all(
+        [col.swapMembers, col.pods, col.assignments].map((c) => c.where('SwapId', '==', swapId).get()),
+      );
+      const writer = db.bulkWriter();
+      for (const snap of related) for (const doc of snap.docs) void writer.delete(doc.ref);
+      void writer.delete(col.swaps.doc(swapId));
+      await writer.close();
+      return reply.code(204).send();
+    },
+  );
 }

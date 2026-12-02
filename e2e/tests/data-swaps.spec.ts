@@ -213,3 +213,28 @@ test('leaving removes their pairings both ways, and only in that swap', async ()
   expect(await pairs(swapId, b)).toEqual([[], []]);
   for (const u of [a, b, c]) await u.api.dispose();
 });
+
+test('a swap manager can delete a swap, and its members and pairings go with it', async () => {
+  const swapId = await createSwap(mgr.api, `Delete me ${run}`);
+  const a = await newMember('swapdata-del-a', swapId, US_ADDRESS);
+  const b = await newMember('swapdata-del-b', swapId, US_ADDRESS);
+  expect((await assign(mgr.api, swapId, a.userId, b.userId)).status()).toBe(200);
+
+  // Other people can't delete it, and it's still there afterwards.
+  const confirmTitle = `Delete me ${run}`;
+  expect((await plain.api.delete(`/api/swaps/${swapId}`, { data: { confirmTitle } })).status()).toBe(403);
+  expect((await a.api.delete(`/api/swaps/${swapId}`, { data: { confirmTitle } })).status()).toBe(403);
+  // The manager must repeat the title.
+  expect((await mgr.api.delete(`/api/swaps/${swapId}`, { data: { confirmTitle: 'nope' } })).status()).toBe(400);
+  expect((await mgr.api.delete(`/api/swaps/${swapId}`, { data: {} })).status()).toBe(400);
+  expect((await plain.api.get(`/api/swaps/${swapId}`)).status()).toBe(200);
+
+  expect((await mgr.api.delete(`/api/swaps/${swapId}`, { data: { confirmTitle } })).status()).toBe(204);
+  expect((await mgr.api.get(`/api/swaps/${swapId}`)).status()).toBe(404);
+  expect((await mgr.api.get(`/api/swaps/${swapId}/members`)).status()).toBe(404);
+  expect((await mgr.api.delete(`/api/swaps/${swapId}`, { data: { confirmTitle } })).status()).toBe(404);
+  expect((await listed(plain)).some((s) => s.swapId === swapId)).toBe(false);
+  expect((await listed(mgr, '/api/swaps/mine')).some((s) => s.swapId === swapId)).toBe(false);
+
+  await Promise.all([a.api.dispose(), b.api.dispose()]);
+});
