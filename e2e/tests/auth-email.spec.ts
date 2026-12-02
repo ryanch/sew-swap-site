@@ -5,8 +5,10 @@ import { uniqueEmail, waitForLoginEmail } from '../helpers/mailpit';
 test('signup: a new email address gets an account via the email link', async ({ page }) => {
   const email = uniqueEmail('signup');
 
-  // Signed-out visitors are sent to the login page.
+  // Signed-out visitors see the public landing page, which links to sign-in.
   await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Welcome to Sew Swap' })).toBeVisible();
+  await page.getByRole('link', { name: 'Sign in or sign up' }).click();
   await expect(page).toHaveURL(/\/login$/);
 
   await requestSignInLink(page, email);

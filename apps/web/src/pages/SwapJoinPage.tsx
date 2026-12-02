@@ -334,6 +334,13 @@ export default function SwapJoinPage() {
           {data.membership ? 'Save my details' : 'Join this swap'}
         </button>
         {!igOk && <p className="muted small">Check your Instagram above to finish signing up.</p>}
+        <p className="muted small">
+          We share your name and address with your maker partner. See our{' '}
+          <a href="/privacy" target="_blank" rel="noopener">
+            Privacy Policy
+          </a>
+          .
+        </p>
       </form>
     </main>
   );

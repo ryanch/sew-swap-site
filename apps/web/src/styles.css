@@ -22,6 +22,8 @@
 body {
   margin: 0;
   min-height: 100vh;
+  display: flex;
+  flex-direction: column;
   background-color: var(--linen);
   /* faint linen weave */
   background-image:
@@ -195,3 +197,12 @@ main > :nth-child(n + 8) { animation-delay: 340ms; }
   main { margin-top: 28px; }
   h1 { font-size: 1.7rem; }
 }
+
+/* Keep the footer at the bottom of short pages. */
+body > #root { display: contents; }
+main { width: 100%; box-sizing: border-box; flex: 1 0 auto; }
+.site-footer {
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px;
+  padding: 16px; font-size: 0.9rem; color: var(--muted-text);
+}
+.site-footer a { display: inline-block; min-height: 44px; line-height: 44px; padding: 0 4px; }

@@ -1,11 +1,14 @@
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
-import { AuthProvider, RequireAuth, RequireRole } from './auth/AuthContext';
+import { AuthProvider, RequireAuth, RequireRole, useAuth } from './auth/AuthContext';
 import AdminUsersPage from './pages/AdminUsersPage';
 import EmailsPage from './pages/EmailsPage';
 import HomePage from './pages/HomePage';
+import LandingPage from './pages/LandingPage';
 import LoginPage from './pages/LoginPage';
+import { PrivacyPage, TermsPage } from './pages/LegalPages';
 import MakesPage from './pages/MakesPage';
 import PodPage from './pages/PodPage';
+import SiteFooter from './SiteFooter';
 import SiteHeader from './SiteHeader';
 import SwapDetailPage from './pages/SwapDetailPage';
 import SwapJoinPage from './pages/SwapJoinPage';
@@ -17,6 +20,13 @@ import SwapsPage from './pages/SwapsPage';
 import StatusPage from './pages/StatusPage';
 import VerifyPage from './pages/VerifyPage';
 
+/** Signed-in people get their home page; everyone else sees the public landing page. */
+function Home() {
+  const { user, loading } = useAuth();
+  if (loading) return <main><p className="muted">Loading…</p></main>;
+  return user ? <HomePage /> : <LandingPage />;
+}
+
 export default function App() {
   return (
     <BrowserRouter>
@@ -25,11 +35,7 @@ export default function App() {
         <Routes>
           <Route
             path="/"
-            element={
-              <RequireAuth>
-                <HomePage />
-              </RequireAuth>
-            }
+            element={<Home />}
           />
           <Route
             path="/makes"
@@ -145,8 +151,11 @@ export default function App() {
           />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/login/verify" element={<VerifyPage />} />
+          <Route path="/privacy" element={<PrivacyPage />} />
+          <Route path="/terms" element={<TermsPage />} />
           <Route path="/status" element={<StatusPage />} />
         </Routes>
+        <SiteFooter />
       </AuthProvider>
     </BrowserRouter>
   );
