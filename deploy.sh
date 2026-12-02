@@ -56,7 +56,7 @@ ask SMTP_HOST "SMTP host" email-smtp.us-east-2.amazonaws.com
 ask SMTP_PORT "SMTP port" 465
 ask SMTP_MAX_PER_SECOND "Most emails to send per second (SES us-east-2 allows 14; we stay under at 10)" 10
 ask SMTP_USER "SMTP username (SES SMTP username, or your Gmail address)"
-ask MAIL_FROM "From address (on your SES-verified domain; Gmail requires your own address)" "Sew Swap <hello@sew-swap.com>"
+ask MAIL_FROM "From address (on your SES-verified domain; Gmail requires your own address)" "Sew Swap <hello@mail.sew-swap.com>"
 echo
 echo "Google sign-in is optional. Leave this blank to skip it for now; you'll be asked again next run."
 ask GOOGLE_CLIENT_ID "Google OAuth client id"
