@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth, type User } from '../auth/AuthContext';
 import { rememberReturnTo, takeReturnTo } from '../auth/returnTo';
@@ -131,8 +131,8 @@ export default function LoginPage() {
         </>
       )}
       <p className="muted small">
-        By signing in you agree to our <Link to="/terms">Terms of Service</Link> and{' '}
-        <Link to="/privacy">Privacy Policy</Link>.
+        By signing in you agree to our <a href="/terms">Terms of Service</a> and{' '}
+        <a href="/privacy">Privacy Policy</a>.
       </p>
     </main>
   );

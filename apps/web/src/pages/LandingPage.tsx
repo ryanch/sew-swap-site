@@ -28,7 +28,7 @@ export default function LandingPage() {
         We use your email address to sign you in and to send you swap updates. Your name and mailing address are shown
         only to the swap organizers and to the partner who is making something for you. If you sign in with Google, we
         use your Google name and email only to sign you in. We never sell your information. Read the full{' '}
-        <Link to="/privacy">Privacy Policy</Link> and <Link to="/terms">Terms of Service</Link>.
+        <a href="/privacy">Privacy Policy</a> and <a href="/terms">Terms of Service</a>.
       </p>
     </main>
   );

@@ -5,7 +5,6 @@ import EmailsPage from './pages/EmailsPage';
 import HomePage from './pages/HomePage';
 import LandingPage from './pages/LandingPage';
 import LoginPage from './pages/LoginPage';
-import { PrivacyPage, TermsPage } from './pages/LegalPages';
 import MakesPage from './pages/MakesPage';
 import PodPage from './pages/PodPage';
 import SiteFooter from './SiteFooter';
@@ -151,8 +150,6 @@ export default function App() {
           />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/login/verify" element={<VerifyPage />} />
-          <Route path="/privacy" element={<PrivacyPage />} />
-          <Route path="/terms" element={<TermsPage />} />
           <Route path="/status" element={<StatusPage />} />
         </Routes>
         <SiteFooter />

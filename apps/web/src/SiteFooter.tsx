@@ -1,11 +1,9 @@
-import { Link } from 'react-router-dom';
-
 export default function SiteFooter() {
   return (
     <footer className="site-footer">
-      <Link to="/privacy">Privacy Policy</Link>
+      <a href="/privacy">Privacy Policy</a>
       <span aria-hidden="true">·</span>
-      <Link to="/terms">Terms of Service</Link>
+      <a href="/terms">Terms of Service</a>
     </footer>
   );
 }
