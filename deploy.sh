@@ -46,19 +46,24 @@ ask PROJECT "GCP project id" "$(gcloud config get-value project 2>/dev/null)"
 ask REGION "Region" us-central1
 ask ADMIN_EMAILS "Admin emails, comma-separated" "$(gcloud config get-value account 2>/dev/null)"
 echo
-echo "Email is sent through SMTP. For testing, Gmail works: turn on 2-step verification, then create"
-echo "an App Password at https://myaccount.google.com/apppasswords (host smtp.gmail.com, port 465)."
-ask SMTP_HOST "SMTP host" smtp.gmail.com
+echo "Email is sent through SMTP. For real use, Amazon SES: verify your domain in SES, request production"
+echo "access, then create SMTP credentials (host email-smtp.<aws-region>.amazonaws.com, port 465)."
+echo "For testing, Gmail works (about 500 emails a day): turn on 2-step verification, then create an"
+echo "App Password at https://myaccount.google.com/apppasswords (host smtp.gmail.com, port 465)."
+echo "To switch later, delete the SMTP and MAIL_FROM lines from $CONFIG and replace the password with"
+echo "  gcloud secrets versions add smtp-pass --data-file=-   (paste it, then press Ctrl-D)"
+ask SMTP_HOST "SMTP host" email-smtp.us-east-2.amazonaws.com
 ask SMTP_PORT "SMTP port" 465
-ask SMTP_USER "SMTP username (for Gmail, your Gmail address)"
-ask MAIL_FROM "From address (Gmail requires your own address)" "Sew Swap <$SMTP_USER>"
+ask SMTP_MAX_PER_SECOND "Most emails to send per second (SES us-east-2 allows 14; we stay under at 10)" 10
+ask SMTP_USER "SMTP username (SES SMTP username, or your Gmail address)"
+ask MAIL_FROM "From address (on your SES-verified domain; Gmail requires your own address)" "Sew Swap <hello@sew-swap.com>"
 echo
 echo "Google sign-in is optional. Leave this blank to skip it for now; you'll be asked again next run."
 ask GOOGLE_CLIENT_ID "Google OAuth client id"
 
 cat >"$CONFIG" <<EOF
 # Settings for ./deploy.sh (no secrets). Delete a line to be asked again.
-$(for v in PROJECT REGION ADMIN_EMAILS SMTP_HOST SMTP_PORT SMTP_USER MAIL_FROM GOOGLE_CLIENT_ID APP_BASE_URL; do
+$(for v in PROJECT REGION ADMIN_EMAILS SMTP_HOST SMTP_PORT SMTP_MAX_PER_SECOND SMTP_USER MAIL_FROM GOOGLE_CLIENT_ID APP_BASE_URL SPEND_CAP AWS_SPEND_CAP; do
   [ -n "${!v-}" ] && printf '%s=%q\n' "$v" "${!v}"
 done)
 EOF
@@ -112,7 +117,7 @@ if ! gcloud secrets describe auth-secret >/dev/null 2>&1; then
   openssl rand -base64 48 | tr -d '\n' | gcloud secrets create auth-secret --data-file=-
 fi
 secret auth-secret ""
-secret smtp-pass "SMTP password (for Gmail, the App Password; typing is hidden)"
+secret smtp-pass "SMTP password (SES SMTP password, or the Gmail App Password; typing is hidden)"
 SECRETS=AUTH_SECRET=auth-secret:latest,SMTP_PASS=smtp-pass:latest
 if [ -n "${GOOGLE_CLIENT_ID-}" ]; then
   secret google-client-secret "Google OAuth client secret (typing is hidden)"
@@ -128,18 +133,19 @@ yaml APP_BASE_URL "$APP_BASE_URL"
 yaml ADMIN_EMAILS "$ADMIN_EMAILS"
 yaml SMTP_HOST "$SMTP_HOST"
 yaml SMTP_PORT "$SMTP_PORT"
+yaml SMTP_MAX_PER_SECOND "$SMTP_MAX_PER_SECOND"
 yaml SMTP_USER "$SMTP_USER"
 yaml MAIL_FROM "$MAIL_FROM"
 [ -n "${GOOGLE_CLIENT_ID-}" ] && yaml GOOGLE_CLIENT_ID "$GOOGLE_CLIENT_ID"
 
 step "Building and deploying the API (a few minutes)"
 gcloud run deploy "$API" --source apps/api --region "$REGION" --service-account "$SA" \
-  --allow-unauthenticated --env-vars-file "$ENV_FILE" --set-secrets "$SECRETS"
+  --allow-unauthenticated --max-instances 3 --env-vars-file "$ENV_FILE" --set-secrets "$SECRETS"
 API_URL=$(gcloud run services describe "$API" --region "$REGION" --format='value(status.url)')
 
 step "Building and deploying the website (a few minutes)"
 gcloud run deploy "$WEB" --source apps/web --region "$REGION" \
-  --allow-unauthenticated --set-env-vars "API_UPSTREAM=$API_URL"
+  --allow-unauthenticated --max-instances 3 --set-env-vars "API_UPSTREAM=$API_URL"
 
 step "Checking the site"
 if curl -fsS "$APP_BASE_URL/api/health" >/dev/null; then

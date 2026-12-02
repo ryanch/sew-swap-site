@@ -1,0 +1,10 @@
+{
+  "name": "billing-cap",
+  "private": true,
+  "main": "index.js",
+  "engines": { "node": ">=22" },
+  "dependencies": {
+    "@google-cloud/billing": "^4.0.0",
+    "@google-cloud/functions-framework": "^3.4.0"
+  }
+}

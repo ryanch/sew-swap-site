@@ -4,7 +4,12 @@ import nodemailer from 'nodemailer';
 import { config } from '../config';
 import { col, now } from '../db/firestore';
 
+// Pooled, so a batch reuses a few connections and stays under the provider's send rate.
 export const mailer = nodemailer.createTransport({
+  pool: true,
+  maxConnections: 5,
+  rateDelta: 1000,
+  rateLimit: config.smtp.maxPerSecond,
   host: config.smtp.host,
   port: config.smtp.port,
   secure: config.smtp.port === 465,
@@ -70,7 +75,7 @@ export async function sendToMany(
   recipients: Recipient[],
   send: (r: Recipient) => Promise<void>,
   log: { error: (obj: object, msg: string) => void },
-  concurrency = 5,
+  concurrency = 10,
 ) {
   let sent = 0;
   let failed = 0;

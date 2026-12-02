@@ -36,6 +36,7 @@ Node isn't installed on the host, so run npm inside containers. If docker can't 
 - The emulator keeps data in memory until the `firestore` container restarts. e2e uses `workers: 1` because the tests share the admin's rate limits.
 - e2e: the `data-*.spec.ts` files test the API directly, without the UI. `e2e/helpers` isn't mounted, so add `--build` after changing it.
 - The Vite dev server allows host `web` (needed by the e2e container).
+- Production mail goes through Amazon SES SMTP from sew-swap.com (Gmail caps at ~500/day; a 300-person publish day can pass that). A sandboxed SES account only reaches verified addresses. Our SES account is in **us-east-2** with production access: 50,000 emails a day at 14 a second. The SMTP credentials (host `email-smtp.us-east-2.amazonaws.com`, port 465, TLS) come from the SES console; the password lives in Secret Manager (`smtp-pass`). `./setup-ses.sh` can do the AWS setup instead but changes the AWS account, so skip it when SES is already set up. The transport is pooled and capped at `SMTP_MAX_PER_SECOND` (10, under the 14 limit; saved in `deploy.env`); `sendToMany` sends 10 at a time. Keep the SMTP IAM user send-only (`ses:SendRawEmail`, ideally on the sew-swap.com identity); if the password leaks, deactivate its access key and add a new `smtp-pass` version.
 
 ## Roles (done)
 - Two scopes. **Global roles** live in `users.Roles` (sorted, with `RoleGrants` saying who granted each one) and are granted by admins at `/admin/users`: `admin` (can do everything) and `swap_manager` (can create swaps). Every signed-in person is a regular user, which needs no role.
@@ -81,6 +82,12 @@ Node isn't installed on the host, so run npm inside containers. If docker can't 
 - Pairings stay editable after publishing. A new one is unconfirmed and emails the maker (`new_pairing`).
 - `needs=confirmation` lists makers with an unconfirmed pairing. `POST …/reminders` takes up to 50 `userIds` per batch and skips anyone confirmed or reminded in the last 24 hours.
 - Send notifications with `sendUserMail`. It logs to `EmailLog` as `sending`, then `sent` or `failed`. Only `sent` rows count as sent; `sending` rows still hold back repeat reminders, in case the email went out and `sendToMany` (5 at a time, before the reply, because Cloud Run throttles CPU after it). Sign-in emails aren't logged.
+
+## Spending cap (done)
+- `./setup-spending-cap.sh` (run after `./deploy.sh`) makes a budget (`SPEND_CAP` in `deploy.env`, default $50) that publishes to the `billing-cap` Pub/Sub topic. The function in `billing-cap/` detaches the billing account from the project once cost reaches the cap, which stops Cloud Run and Firestore. Emails go out at 50/80/100%.
+- Billing data lags by hours, so the cap is below the real limit ($100). To bring the site back: `gcloud billing projects link PROJECT --billing-account=ID`, then `./deploy.sh`.
+- `deploy.sh` also sets `--max-instances 3` on both services.
+- AWS (SES) has its own: `./setup-aws-spending-cap.sh` makes a monthly account budget (`AWS_SPEND_CAP`, default $20) whose action attaches a deny-send policy to the `sew-swap-smtp` IAM user at the limit. Email stops, nothing is deleted, and it must be detached by hand (the script prints the command). AWS updates budgets ~3 times a day.
 
 ## Shipping (done)
 - `Assignments.ShippedAt`, `.Carrier` and `.TrackingNumber`. Makers ship at `/makes` (`POST …/makes/:recipientId/ship` with `{ carrier, trackingNumber }`). It's 404 before publishing and 409 until that pairing is confirmed. Sending a new number corrects it.

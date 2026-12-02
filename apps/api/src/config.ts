@@ -18,6 +18,8 @@ export const config = {
     user: process.env.SMTP_USER,
     pass: process.env.SMTP_PASS,
     from: required('MAIL_FROM'),
+    // Our SES account (us-east-2) allows 14 emails per second and 50,000 a day; we send at 10 to stay under.
+    maxPerSecond: Number(process.env.SMTP_MAX_PER_SECOND ?? 10),
   },
   auth: {
     secret: required('AUTH_SECRET'),
