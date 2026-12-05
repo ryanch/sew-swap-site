@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { CA_PROVINCES, COUNTRIES, US_STATES } from '../swaps/address';
 import { InstagramLink, MemberRow, PersonPicker } from '../swaps/manage';
-import { DEFAULT_POD, membersUrl, SKILL_LEVELS, type MemberFilters, type MembersPage, type Pod, type SwapMember } from '../swaps/swaps';
+import { DEFAULT_POD, membersUrl, SKILL_LEVELS, type Access, type MemberFilters, type MembersPage, type Pod, type SwapMember } from '../swaps/swaps';
 
 /** Sizes of the pods a split makes, as even as possible: 10 by 4 → 4, 3, 3. Mirrors the API. */
 function splitSizes(total: number, size: number): number[] {
@@ -32,10 +32,14 @@ export default function PodPage() {
   const [notice, setNotice] = useState<{ text: string; problems?: string[] } | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [access, setAccess] = useState<Access | null>(null);
+  // Helpers see the people and their pairings, but can't change pods or pairings.
+  const helper = access?.role === 'helper';
   const isDefault = podId === DEFAULT_POD;
 
   const loadPod = () =>
-    api<{ pods: Pod[] }>(`/api/swaps/${swapId}/pods`).then((r) => {
+    api<{ pods: Pod[]; access?: Access }>(`/api/swaps/${swapId}/pods`).then((r) => {
+      if (r.access) setAccess(r.access);
       const found = r.pods.find((p) => p.podId === podId);
       if (!found) setError('That pod was not found.');
       setPod(found ?? null);
@@ -108,7 +112,11 @@ export default function PodPage() {
   return (
     <main className="stack wide">
       <p>
-        <Link to={`/manage/swaps/${swapId}/pods`}>← All pods</Link>
+        {helper ? (
+          <Link to={`/my-pods/${swapId}`}>← My pods</Link>
+        ) : (
+          <Link to={`/manage/swaps/${swapId}/pods`}>← All pods</Link>
+        )}
       </p>
       {pod && (
         <>
@@ -136,55 +144,69 @@ export default function PodPage() {
           {error}
         </p>
       )}
+      {pod && helper && (
+        <p className="toolbar">
+          <Link className="button secondary" to={`/manage/swaps/${swapId}/members?needs=confirmation`}>
+            Who hasn't confirmed
+          </Link>
+          <Link className="button secondary" to={`/manage/swaps/${swapId}/members?needs=shipping`}>
+            Who hasn't shipped
+          </Link>
+        </p>
+      )}
       {pod && (
         <>
-          <section className="panel">
-            <PersonPicker
-              swapId={swapId}
-              label="Find a person to add to this pod"
-              action={(m, done) =>
-                m.pod.podId === podId ? (
-                  <span className="muted">Already in this pod</span>
-                ) : (
-                  <button disabled={busy} onClick={() => addPeople([m.userId], `Added ${m.name} to ${pod.name}.`).then(done)}>
-                    Add to this pod
-                  </button>
-                )
-              }
-            />
-          </section>
-
-          <BulkAdd swapId={swapId} pod={pod} busy={busy} onAdd={addPeople} />
-
-          <section className="panel stack">
-            <h2>Pairings</h2>
-            <p className="muted">
-              Auto-assign gives everyone in this pod one person to make for, in a loop. It never changes or removes pairings
-              you've already made.
-            </p>
-            <p className="toolbar">
-              <button disabled={busy || members.length === 0} onClick={autoAssign}>
-                Auto-assign makers
-              </button>
-              <SplitButton
+          {!helper && (
+            <>
+            <section className="panel">
+              <PersonPicker
                 swapId={swapId}
-                pod={pod}
-                busy={busy}
-                onSplit={(text) => navigate(`/manage/swaps/${swapId}/pods`, { state: { notice: text } })}
-                onError={setError}
+                label="Find a person to add to this pod"
+                action={(m, done) =>
+                  m.pod.podId === podId ? (
+                    <span className="muted">Already in this pod</span>
+                  ) : (
+                    <button disabled={busy} onClick={() => addPeople([m.userId], `Added ${m.name} to ${pod.name}.`).then(done)}>
+                      Add to this pod
+                    </button>
+                  )
+                }
               />
-            </p>
-          </section>
+            </section>
 
-          {!isDefault && <RenameForm swapId={swapId} pod={pod} onRenamed={reload} onDelete={remove} busy={busy} />}
+            <BulkAdd swapId={swapId} pod={pod} busy={busy} onAdd={addPeople} />
+
+            <section className="panel stack">
+              <h2>Pairings</h2>
+              <p className="muted">
+                Auto-assign gives everyone in this pod one person to make for, in a loop. It never changes or removes pairings
+                you've already made.
+              </p>
+              <p className="toolbar">
+                <button disabled={busy || members.length === 0} onClick={autoAssign}>
+                  Auto-assign makers
+                </button>
+                <SplitButton
+                  swapId={swapId}
+                  pod={pod}
+                  busy={busy}
+                  onSplit={(text) => navigate(`/manage/swaps/${swapId}/pods`, { state: { notice: text } })}
+                  onError={setError}
+                />
+              </p>
+            </section>
+
+            {!isDefault && <RenameForm swapId={swapId} pod={pod} onRenamed={reload} onDelete={remove} busy={busy} />}
+            </>
+          )}
 
           <section className="stack" aria-label="People in this pod">
             <h2>People in this pod</h2>
             {members.length === 0 && <p>No one is in this pod yet.</p>}
             <ul className="user-list">
               {members.map((m) => (
-                <MemberRow key={m.userId} swapId={swapId} member={m} onChange={replace}>
-                  {!isDefault && (
+                <MemberRow key={m.userId} swapId={swapId} member={m} onChange={replace} helper={helper}>
+                  {!isDefault && !helper && (
                     <button className="secondary" disabled={busy} onClick={() => moveToDefault(m)}>
                       Move to Default
                     </button>

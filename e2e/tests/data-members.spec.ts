@@ -186,7 +186,7 @@ test('pages through people in user id order, with the total on every page', asyn
   expect(five.nextCursor).toBe(all[4]);
   expect((await page(`limit=5&after=${five.nextCursor}`)).members.map((m) => m.userId)).toEqual([all[5]]);
   // After the last one: an empty page, still with the total.
-  expect(await page(`after=${all[5]}`)).toEqual({ members: [], total: 6, nextCursor: null });
+  expect(await page(`after=${all[5]}`)).toEqual({ members: [], total: 6, nextCursor: null, access: { role: 'manager' } });
 
   // With a filter, the total counts only matches.
   const us = ids([p.alpha, p.bravo, p.echo, p.foxtrot]);

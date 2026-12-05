@@ -7,16 +7,28 @@ import {
   MAX_REMINDERS_PER_BATCH,
   membersUrl,
   people,
+  type Access,
   type MembersPage,
+  type Swap,
   type SwapMember,
 } from '../swaps/swaps';
 
 type Needs = '' | 'maker' | 'recipient' | 'confirmation' | 'shipping';
 const NEEDS: Needs[] = ['', 'maker', 'recipient', 'confirmation', 'shipping'];
 
-type ReminderResult = { sent: number; failed: number; skippedRecent: number; skippedConfirmed?: number; skippedShipped?: number };
+type ReminderResult = {
+  sent: number;
+  failed: number;
+  skippedRecent: number;
+  skippedConfirmed?: number;
+  skippedShipped?: number;
+  skippedNotYours?: number;
+};
 
-/** Who has joined a swap. The API only answers for that swap's managers and admins. */
+/**
+ * Who has joined a swap. The API answers for that swap's managers and admins, and for its helpers,
+ * who see only the people in their pods (without skill) and can send them reminders.
+ */
 export default function SwapMembersPage() {
   const { swapId = '' } = useParams();
   const [params, setParams] = useSearchParams();
@@ -27,7 +39,11 @@ export default function SwapMembersPage() {
   const [cursor, setCursor] = useState<string | null>(null);
   const [error, setError] = useState('');
   const publish = usePublishSummary(swapId);
-  const published = Boolean(publish.summary?.publishedAt);
+  const [access, setAccess] = useState<Access | null>(null);
+  const [swap, setSwap] = useState<Swap | null>(null);
+  const helper = access?.role === 'helper';
+  // Helpers can't read the publish summary, so they go by the swap itself.
+  const published = Boolean(publish.summary?.publishedAt ?? swap?.makersPublishedAt);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [reminderNotice, setReminderNotice] = useState('');
   const [sending, setSending] = useState(false);
@@ -45,6 +61,7 @@ export default function SwapMembersPage() {
         setMembers((prev) => (after ? [...prev, ...r.members] : r.members));
         setTotal(r.total);
         setCursor(r.nextCursor);
+        if (r.access) setAccess(r.access);
       })
       .catch((e) => setError(e.message));
   };
@@ -53,6 +70,12 @@ export default function SwapMembersPage() {
     setSelected(new Set());
     load();
   }, [swapId, needs]);
+
+  useEffect(() => {
+    api<{ swap: Swap }>(`/api/swaps/${swapId}`)
+      .then((r) => setSwap(r.swap))
+      .catch(() => {});
+  }, [swapId]);
 
   const replace = (m: SwapMember) => setMembers((list) => list.map((x) => (x.userId === m.userId ? m : x)));
 
@@ -79,10 +102,11 @@ export default function SwapMembersPage() {
       if (r.skippedRecent) parts.push(`Skipped ${people(r.skippedRecent)} reminded in the last day.`);
       if (r.skippedConfirmed) parts.push(`Skipped ${people(r.skippedConfirmed)} who already confirmed.`);
       if (r.skippedShipped) parts.push(`Skipped ${people(r.skippedShipped)} who already shipped everything.`);
+      if (r.skippedNotYours) parts.push(`Skipped ${people(r.skippedNotYours)} who aren't in your pods.`);
       if (r.failed) parts.push(`${r.failed} could not be sent.`);
       setReminderNotice(parts.join(' '));
       setSelected(new Set());
-      await Promise.all([load(), publish.reload()]);
+      await Promise.all([load(), helper ? null : publish.reload()]);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -97,7 +121,11 @@ export default function SwapMembersPage() {
       <p>
         <Link to={`/swaps/${swapId}`}>← Back to the swap</Link>
       </p>
-      <h1>Who has joined</h1>
+      <h1>{helper ? 'People in your pods' : 'Who has joined'}</h1>
+      {swap && <p className="muted">{swap.title}</p>}
+      {helper && !published && (
+        <p className="notice">Makers haven't been announced yet. Once they are, you can send reminders from here.</p>
+      )}
       {publish.summary && (
         <PublishPanel
           swapId={swapId}
@@ -127,9 +155,20 @@ export default function SwapMembersPage() {
         />
       )}
       <p className="toolbar">
-        <Link className="button secondary" to={`/manage/swaps/${swapId}/pods`}>
-          Pods and pairings
-        </Link>
+        {helper ? (
+          <Link className="button secondary" to={`/my-pods/${swapId}`}>
+            My pods
+          </Link>
+        ) : (
+          <>
+            <Link className="button secondary" to={`/manage/swaps/${swapId}/pods`}>
+              Pods and pairings
+            </Link>
+            <Link className="button secondary" to={`/manage/swaps/${swapId}/helpers`}>
+              Helpers
+            </Link>
+          </>
+        )}
         <a className="button secondary" href={`/api/swaps/${swapId}/export.csv`} download>
           Download CSV
         </a>
@@ -177,7 +216,7 @@ export default function SwapMembersPage() {
       )}
       <ul className="user-list">
         {members.map((m) => (
-          <MemberRow key={m.userId} swapId={swapId} member={m} onChange={replace} published={published}>
+          <MemberRow key={m.userId} swapId={swapId} member={m} onChange={replace} published={published} helper={helper}>
             {reminding && (
               <div className="toolbar">
                 <label className="checkbox">

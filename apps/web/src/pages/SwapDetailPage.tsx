@@ -7,6 +7,8 @@ import { carrierLabel, DATE_FIELDS, formatDate, formatTimestamp, type Shipment, 
 type SwapData = {
   swap: Swap;
   canEdit: boolean;
+  /** The pods the caller helps with in this swap, or null when they aren't a helper. */
+  helperPods: string[] | null;
   signUpStatus: SignUpStatus;
   /** `packages` are on their way to the caller. Only the tracking: who made them stays a surprise. */
   membership: { joinedAt: string; packages: Shipment[] } | null;
@@ -140,6 +142,16 @@ export default function SwapDetailPage() {
               </Link>{' '}
               <Link className="button secondary" to={`/manage/swaps/${data.swap.swapId}/pods`}>
                 Pods and pairings
+              </Link>{' '}
+              <Link className="button secondary" to={`/manage/swaps/${data.swap.swapId}/helpers`}>
+                Helpers
+              </Link>
+            </p>
+          )}
+          {!data.canEdit && data.helperPods && (
+            <p>
+              <Link className="button" to={`/my-pods/${data.swap.swapId}`}>
+                Manage my pods
               </Link>
             </p>
           )}

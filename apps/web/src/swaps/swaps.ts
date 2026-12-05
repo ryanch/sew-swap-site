@@ -47,7 +47,8 @@ export type SwapMember = {
   joinedAt: string;
   instagramHandle: string | null;
   instagramConfirmed: boolean;
-  skillLevel: number | null;
+  /** Left out for helpers, who don't see skill. */
+  skillLevel?: number | null;
   pod: { podId: string; name: string };
   country: string | null;
   region: string | null;
@@ -85,7 +86,13 @@ export type MemberFilters = {
   needs?: 'maker' | 'recipient' | 'confirmation' | 'shipping';
 };
 
-export type MembersPage = { members: SwapMember[]; total: number; nextCursor: string | null };
+/** How the caller sees a swap's people: a manager sees everything; a helper sees their pods, read-only, without skill. */
+export type Access = { role: 'manager' } | { role: 'helper'; podIds: string[] };
+
+export type MembersPage = { members: SwapMember[]; total: number; nextCursor: string | null; access?: Access };
+
+/** A swap the caller helps with, as /api/me/swaps lists it. */
+export type HelpingSwap = Swap & { podCount: number };
 
 export function membersUrl(swapId: string, filters: MemberFilters & { after?: string; limit?: number } = {}) {
   const params = new URLSearchParams();

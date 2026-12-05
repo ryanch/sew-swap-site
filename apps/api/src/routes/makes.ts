@@ -2,13 +2,13 @@ import type { Timestamp } from '@google-cloud/firestore';
 import type { FastifyInstance } from 'fastify';
 import { requireAuth } from '../auth/plugin';
 import { config } from '../config';
-import { assignmentId, col, db, getMany, inTransaction, now, Problem, rows, toIso } from '../db/firestore';
+import { assignmentId, col, db, getMany, inTransaction, memberId, now, Problem, rows, toIso } from '../db/firestore';
 import { loadPeople, personName, type UserDoc } from '../db/people';
 import { sendToMany, sendUserMail, type EmailLogDoc, type Recipient } from '../email/mailer';
 import { makersPublishedEmail, packageShippedEmail, reminderEmail, shipReminderEmail } from '../email/templates';
 import { CARRIER_IDS, carrierLabel, normalizeTracking, toShipment, trackingUrl } from '../shipping/tracking';
 import { getSwap, swapParamsSchema, type SwapDoc } from '../swaps/access';
-import { countMembers, refuse } from './pods';
+import { countMembers, DEFAULT_POD, refuse, refuseViewer } from './pods';
 import { addressView } from './profile';
 
 // Publishing makers and confirming them. Until the manager publishes, pairings stay the manager's
@@ -77,6 +77,15 @@ async function publishSummary(swapId: string) {
 async function recipients(userIds: string[]): Promise<Recipient[]> {
   const users = await getMany<UserDoc>(col.users, userIds);
   return [...new Set(userIds)].filter((id) => users.has(id)).map((id) => ({ userId: id, email: users.get(id)!.Email }));
+}
+
+/** Which of `userIds` are participants in one of `podIds`. */
+async function inHelperPods(swapId: string, podIds: Set<string>, userIds: string[]) {
+  const found = await getMany<{ UserId: string; PodId?: string | null }>(
+    col.swapMembers,
+    userIds.map((id) => memberId(swapId, id, 'participant')),
+  );
+  return [...found.values()].filter((m) => podIds.has(m.PodId ?? DEFAULT_POD)).map((m) => m.UserId);
 }
 
 export async function makeRoutes(app: FastifyInstance) {
@@ -158,11 +167,14 @@ export async function makeRoutes(app: FastifyInstance) {
       },
     },
     async (req, reply) => {
-      if (await refuse(req, reply)) return reply;
+      const access = await refuseViewer(req, reply);
+      if (!access) return reply;
       const { swapId } = req.params;
       const swap = (await getSwap(swapId))!;
       if (!swap.makersPublishedAt) return reply.code(409).send({ error: 'Publish makers before sending reminders.' });
-      const ids = [...new Set(req.body.userIds)];
+      const asked = [...new Set(req.body.userIds)];
+      // Helpers remind only the people in their pods.
+      const ids = access.kind === 'helper' ? await inHelperPods(swapId, access.podIds, asked) : asked;
       const kind = req.body.kind ?? 'confirm';
       const reminder = REMINDERS[kind];
       const wanted = new Set(ids);
@@ -186,6 +198,7 @@ export async function makeRoutes(app: FastifyInstance) {
         failed,
         skippedRecent: pending.length - due.length,
         ...(kind === 'ship' ? { skippedShipped: skippedDone } : { skippedConfirmed: skippedDone }),
+        ...(access.kind === 'helper' ? { skippedNotYours: asked.length - ids.length } : {}),
       };
     },
   );

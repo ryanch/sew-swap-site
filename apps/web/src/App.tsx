@@ -2,10 +2,13 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { AuthProvider, RequireAuth, RequireRole, useAuth } from './auth/AuthContext';
 import AdminUsersPage from './pages/AdminUsersPage';
 import EmailsPage from './pages/EmailsPage';
+import HelperInvitePage from './pages/HelperInvitePage';
+import HelpersPage from './pages/HelpersPage';
 import HomePage from './pages/HomePage';
 import LandingPage from './pages/LandingPage';
 import LoginPage from './pages/LoginPage';
 import MakesPage from './pages/MakesPage';
+import MyPodsPage from './pages/MyPodsPage';
 import PodPage from './pages/PodPage';
 import SiteFooter from './SiteFooter';
 import SiteHeader from './SiteHeader';
@@ -145,6 +148,38 @@ export default function App() {
             element={
               <RequireAuth>
                 <PodPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/manage/swaps/:swapId/helpers"
+            element={
+              <RequireAuth>
+                <HelpersPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/my-pods"
+            element={
+              <RequireAuth>
+                <MyPodsPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/my-pods/:swapId"
+            element={
+              <RequireAuth>
+                <MyPodsPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/helper-invite/:token"
+            element={
+              <RequireAuth>
+                <HelperInvitePage />
               </RequireAuth>
             }
           />

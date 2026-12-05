@@ -3,22 +3,30 @@ import { Link, useParams } from 'react-router-dom';
 import { api } from '../api';
 import type { Address } from '../swaps/address';
 import { MailingAddress } from '../swaps/MailingAddress';
-import { InstagramLink, memberPath, PersonPicker, SkillSelect, TrackingLink } from '../swaps/manage';
-import { formatTimestamp, MAX_RECIPIENTS, type Paired, type Person, type Pod, type SwapMember } from '../swaps/swaps';
+import { InstagramLink, memberPath, PersonPicker, podPath, SkillSelect, TrackingLink } from '../swaps/manage';
+import { formatTimestamp, MAX_RECIPIENTS, type Access, type Paired, type Person, type Pod, type SwapMember } from '../swaps/swaps';
 
 type Detail = SwapMember & { address: Address | null };
 
-/** Everything the manager knows about one participant, and where they fix who makes for whom. */
+/**
+ * Everything the manager knows about one participant, and where they fix who makes for whom.
+ * Helpers see the same page for people in their pods, read-only and without skill.
+ */
 export default function SwapMemberPage() {
   const { swapId = '', userId = '' } = useParams();
   const [member, setMember] = useState<Detail | null>(null);
+  const [access, setAccess] = useState<Access | null>(null);
+  const helper = access?.role === 'helper';
   const [pods, setPods] = useState<Pod[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
   const load = () =>
-    api<{ member: Detail }>(`/api/swaps/${swapId}/members/${userId}`)
-      .then((r) => setMember(r.member))
+    api<{ member: Detail; access?: Access }>(`/api/swaps/${swapId}/members/${userId}`)
+      .then((r) => {
+        setMember(r.member);
+        if (r.access) setAccess(r.access);
+      })
       .catch((e) => setError(e.message));
 
   useEffect(() => {
@@ -51,7 +59,7 @@ export default function SwapMemberPage() {
   return (
     <main className="stack wide">
       <p>
-        <Link to={`/manage/swaps/${swapId}/members`}>← Who has joined</Link>
+        <Link to={`/manage/swaps/${swapId}/members`}>← {helper ? 'People in your pods' : 'Who has joined'}</Link>
       </p>
       {error && (
         <p className="error" role="alert">
@@ -64,18 +72,24 @@ export default function SwapMemberPage() {
           <p className="muted">{member.email}</p>
           <div className="member-tools">
             <InstagramLink handle={member.instagramHandle} confirmed={member.instagramConfirmed} />
-            <SkillSelect swapId={swapId} member={member} onSaved={(skillLevel) => setMember({ ...member, skillLevel })} />
+            {!helper && <SkillSelect swapId={swapId} member={member} onSaved={(skillLevel) => setMember({ ...member, skillLevel })} />}
           </div>
-          <div>
-            <label htmlFor="pod">Pod</label>
-            <select id="pod" value={member.pod.podId} disabled={busy} onChange={(e) => movePod(e.target.value)}>
-              {pods.map((p) => (
-                <option key={p.podId} value={p.podId}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </div>
+          {helper ? (
+            <p>
+              Pod: <Link to={podPath(swapId, member.pod.podId)}>{member.pod.name}</Link>
+            </p>
+          ) : (
+            <div>
+              <label htmlFor="pod">Pod</label>
+              <select id="pod" value={member.pod.podId} disabled={busy} onChange={(e) => movePod(e.target.value)}>
+                {pods.map((p) => (
+                  <option key={p.podId} value={p.podId}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           {member.address && (
             <section>
               <h2>Mailing address</h2>
@@ -91,9 +105,9 @@ export default function SwapMemberPage() {
               people={member.makingFor}
               busy={busy}
               removeLabel={(p) => `Stop making for ${p.name}`}
-              onRemove={(p) => assign(userId, p.userId, false)}
+              onRemove={helper ? undefined : (p) => assign(userId, p.userId, false)}
             />
-            {member.makingFor.length < MAX_RECIPIENTS ? (
+            {helper ? null : member.makingFor.length < MAX_RECIPIENTS ? (
               <PersonPicker
                 swapId={swapId}
                 label={`Find someone for ${member.name} to make for`}
@@ -124,7 +138,7 @@ export default function SwapMemberPage() {
               people={member.madeBy}
               busy={busy}
               removeLabel={(p) => `${p.name} stops making for them`}
-              onRemove={(p) => assign(p.userId, userId, false)}
+              onRemove={helper ? undefined : (p) => assign(p.userId, userId, false)}
             />
           </section>
         </>
@@ -144,13 +158,15 @@ function PairList({
   people: Paired[];
   busy: boolean;
   removeLabel: (p: Person) => string;
-  onRemove: (p: Person) => void;
+  /** Left out for helpers, who can't change pairings. */
+  onRemove?: (p: Person) => void;
 }) {
   // Removing a shipped pairing deletes its tracking number, so it asks twice: here, then confirm().
   const [warning, setWarning] = useState<string | null>(null);
   if (people.length === 0) return null;
 
   function remove(p: Paired) {
+    if (!onRemove) return;
     if (!p.shipped) return onRemove(p);
     if (!window.confirm(`Remove a pairing that has already shipped? Its tracking number will be deleted, and this can't be undone.`)) return;
     setWarning(null);
@@ -170,13 +186,15 @@ function PairList({
                 </div>
               )}
             </div>
-            <button
-              className="secondary"
-              disabled={busy || warning === p.userId}
-              onClick={() => (p.shipped ? setWarning(p.userId) : onRemove(p))}
-            >
-              {removeLabel(p)}
-            </button>
+            {onRemove && (
+              <button
+                className="secondary"
+                disabled={busy || warning === p.userId}
+                onClick={() => (p.shipped ? setWarning(p.userId) : onRemove(p))}
+              >
+                {removeLabel(p)}
+              </button>
+            )}
           </div>
           {p.shipped && warning === p.userId && (
             <div className="warning big-warning stack" role="alert">

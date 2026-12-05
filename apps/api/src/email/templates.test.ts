@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { longDate, makersPublishedEmail, newPairingEmail, packageShippedEmail, reminderEmail, shipReminderEmail } from './templates';
+import { helperInviteEmail, longDate, makersPublishedEmail, newPairingEmail, packageShippedEmail, reminderEmail, shipReminderEmail } from './templates';
 
 const swap = { title: 'Pincushions <&>', shipBy: '2026-11-05' };
 
@@ -43,4 +43,17 @@ test('the shipped email has the tracking number and link', () => {
   const other = packageShippedEmail(s, { carrier: null, trackingNumber: 'AB123456', trackingUrl: null }, 'https://sew.example');
   assert.match(other.text, /Tracking number: AB123456/);
   assert.doesNotMatch(other.html, /Track my package/);
+});
+
+test('the helper invite links to the invitation, names the pods and escapes HTML', () => {
+  const email = helperInviteEmail(
+    swap,
+    { inviterName: 'Pat <b>', podNames: ['Pod 1', 'Pod 2'], token: 'tok-123', expiresOn: '2026-12-18' },
+    'https://sew.example',
+  );
+  assert.match(email.text, /https:\/\/sew\.example\/helper-invite\/tok-123/);
+  assert.match(email.text, /Pod 1, Pod 2 pods/);
+  assert.match(email.text, /December 18, 2026/);
+  assert.ok(!email.html.includes('<b>'));
+  assert.ok(email.html.includes('Pat &lt;b&gt;'));
 });

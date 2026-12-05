@@ -59,7 +59,7 @@ function columns(body: SwapBody) {
   };
 }
 
-type MemberDoc = { SwapId: string; UserId: string; Role: string; CreatedAt: Timestamp };
+type MemberDoc = { SwapId: string; UserId: string; Role: string; CreatedAt: Timestamp; PodIds?: string[] };
 type PackageDoc = { MakerId: string; RecipientId: string; ShippedAt: Timestamp | null; Carrier: string | null; TrackingNumber: string | null };
 
 /** Swaps the caller is a manager of (every swap, for admins: `null`). */
@@ -98,7 +98,8 @@ export async function swapRoutes(app: FastifyInstance) {
     return { swaps: await toListedSwaps(rows<SwapDoc>(swaps), managed) };
   });
 
-  // For the home page: swaps the caller joined as a participant, and swaps they own as a manager.
+  // For the home page: swaps the caller joined as a participant, swaps they own as a manager, and
+  // swaps they help with (with how many pods; a helper whose pods were all deleted has none).
   app.get('/api/me/swaps', auth, async (req) => {
     const members = rows<MemberDoc>(await col.swapMembers.where('UserId', '==', req.user!.userId).get());
     const swaps = await getMany<SwapDoc>(col.swaps, members.map((m) => m.SwapId));
@@ -108,7 +109,11 @@ export async function swapRoutes(app: FastifyInstance) {
         .map((m) => swaps.get(m.SwapId)!)
         .sort(bySignUpOpens)
         .map(toSwap);
-    return { joined: list('participant'), owned: list('manager') };
+    const helping = members
+      .filter((m) => m.Role === 'helper' && swaps.has(m.SwapId))
+      .sort((a, b) => bySignUpOpens(swaps.get(a.SwapId)!, swaps.get(b.SwapId)!))
+      .map((m) => ({ ...toSwap(swaps.get(m.SwapId)!), podCount: m.PodIds?.length ?? 0 }));
+    return { joined: list('participant'), owned: list('manager'), helping };
   });
 
   app.get('/api/swaps/mine', manager, async (req) => {
@@ -124,9 +129,10 @@ export async function swapRoutes(app: FastifyInstance) {
       const swap = await getSwap(req.params.swapId);
       if (!swap) return reply.code(404).send({ error: 'That swap was not found.' });
       const userId = req.user!.userId;
-      const [membership, canEdit] = await Promise.all([
+      const [membership, canEdit, helper] = await Promise.all([
         col.swapMembers.doc(memberId(swap.swapId, userId, 'participant')).get(),
         canManage(req.user!, swap.swapId),
+        col.swapMembers.doc(memberId(swap.swapId, userId, 'helper')).get(),
       ]);
       // Packages on their way to the caller. Only the tracking: who made it stays a surprise.
       let packages: Shipment[] = [];
@@ -140,6 +146,8 @@ export async function swapRoutes(app: FastifyInstance) {
       return {
         swap,
         canEdit,
+        // The pods the caller helps with, or null when they aren't a helper.
+        helperPods: helper.exists ? ((helper.data() as MemberDoc).PodIds ?? []) : null,
         signUpStatus: signUpStatus(swap),
         membership: membership.exists ? { joinedAt: toIso((membership.data() as MemberDoc).CreatedAt), packages } : null,
       };
@@ -268,7 +276,7 @@ export async function swapRoutes(app: FastifyInstance) {
     },
   );
 
-  // Removes the swap with its members, pods and pairings. Past emails stay in each person's log.
+  // Removes the swap with its members (helpers too), helper invites, pods and pairings. Past emails stay in each person's log.
   // The body must repeat the swap's title, so a stray request can't delete one.
   app.delete<{ Params: { swapId: string }; Body: { confirmTitle: string } }>(
     '/api/swaps/:swapId',
@@ -290,7 +298,7 @@ export async function swapRoutes(app: FastifyInstance) {
         return reply.code(400).send({ error: 'Type the swap title exactly to delete it.' });
       }
       const related = await Promise.all(
-        [col.swapMembers, col.pods, col.assignments].map((c) => c.where('SwapId', '==', swapId).get()),
+        [col.swapMembers, col.helperInvites, col.pods, col.assignments].map((c) => c.where('SwapId', '==', swapId).get()),
       );
       const writer = db.bulkWriter();
       for (const snap of related) for (const doc of snap.docs) void writer.delete(doc.ref);

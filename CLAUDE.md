@@ -40,7 +40,7 @@ Node isn't installed on the host, so run npm inside containers. If docker can't 
 
 ## Roles (done)
 - Two scopes. **Global roles** live in `users.Roles` (sorted, with `RoleGrants` saying who granted each one) and are granted by admins at `/admin/users`: `admin` (can do everything) and `swap_manager` (can create swaps). Every signed-in person is a regular user, which needs no role.
-- **Swap roles** (`manager`, `helper`, `participant`) are typed in `src/auth/roles.ts` but are stored in `swapMembers`.
+- **Swap roles** (`manager`, `helper`, `participant`) are typed in `src/auth/roles.ts` but are stored in `swapMembers`. Helpers are covered under Helpers.
 - `request.user.roles` is loaded with the session. Protect routes with `{ preHandler: requireRole('admin') }`. Admin implies every role (`hasRole`).
 - Emails in `ADMIN_EMAILS` get `admin` when they sign in. That role can't be removed in the app, and no admin can remove their own Admin role. Admins can't create users; accounts are made on first sign-in.
 - Locally, `admin@example.test` is the admin (e2e signs in as it), and compose raises `LOGIN_REQUESTS_PER_HOUR` to 50.
@@ -96,6 +96,13 @@ Node isn't installed on the host, so run npm inside containers. If docker can't 
 - `POST …/reminders` takes `kind: 'confirm' | 'ship'` (default `confirm`). Ship reminders go to anyone with an unshipped pairing, confirmed or not, any time after publishing. Each kind has its own 24-hour gap. `needs=shipping` lists them, and the members page sends them in batches.
 - Manager views and the CSV (`Make N Shipped`, `Make N Tracking`, `Make N Tracking link`) show each pairing's tracking. A maker counts as shipped (`makersShipped`) only when every pairing has shipped.
 
+## Helpers (done)
+- A helper looks after some pods of a swap. They're stored as a `helper` row in `swapMembers` (`PodIds[]`, where `default` is the Default pod), separate from any participant row, so a helper may or may not be a participant. Routes are in `routes/helpers.ts`.
+- Managers invite helpers at `/manage/swaps/:swapId/helpers` ("Add helper"). They can pick one of the swap's participants by name (`helper-candidates` searches only this swap's participants) or type any email. `helperInvites` keeps a hashed token (`hmac`), the pods and a 14-day expiry. Re-inviting an email revokes the older invite. A swap can have at most 50 pending invites. The `helper_invite` email is logged only if the address already has an account.
+- Whoever opens the link and signs in can accept (`/helper-invite/:token`), not only the invited address. The manager sees who accepted and can remove them or change their pods.
+- `swapAccess` (`swaps/access.ts`) returns manager or helper access. Write routes still use `refuse`/`canManage`. The read routes (`members`, `members/:userId`, `pods`, `export.csv`) and `POST …/reminders` use `refuseViewer`. Helpers see only their pods (`scopeFilters`). Skill is left out of their responses and the CSV, and filtering by skill is refused. Pairings where the helper is the recipient are hidden, so a helper who is also a participant never learns who makes for them. Reminders skip anyone outside their pods (`skippedNotYours`).
+- Deleting a pod takes it off its helpers and pending invites. Splitting a pod gives them the new pods instead. Deleting a swap deletes its invites.
+- In the web app, helpers get "Manage my pods" on the home page (`/my-pods`, then `/my-pods/:swapId`). The manager pages render read-only when the API returns `access.role === 'helper'`.
+
 ## Next
-- Helpers scoped to pods.
 - Partner pairings (partners see each other's shared info).

@@ -2,20 +2,25 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { podPath } from '../swaps/manage';
-import type { Pod } from '../swaps/swaps';
+import type { Access, Pod } from '../swaps/swaps';
 
 /** A swap's pods. Everyone starts in Default; managers make more and move people into them. */
 export default function SwapPodsPage() {
   const { swapId = '' } = useParams();
   const notice = (useLocation().state as { notice?: string } | null)?.notice;
   const [pods, setPods] = useState<Pod[] | null>(null);
+  const [access, setAccess] = useState<Access | null>(null);
+  const helper = access?.role === 'helper';
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   const load = () =>
-    api<{ pods: Pod[] }>(`/api/swaps/${swapId}/pods`)
-      .then((r) => setPods(r.pods))
+    api<{ pods: Pod[]; access?: Access }>(`/api/swaps/${swapId}/pods`)
+      .then((r) => {
+        setPods(r.pods);
+        if (r.access) setAccess(r.access);
+      })
       .catch((e) => setError(e.message));
 
   useEffect(() => {
@@ -42,10 +47,12 @@ export default function SwapPodsPage() {
       <p>
         <Link to={`/manage/swaps/${swapId}/members`}>← Who has joined</Link>
       </p>
-      <h1>Pods</h1>
-      <p className="muted">
-        A pod is a group of makers who make for each other. Only you can see pods and skill levels.
-      </p>
+      <h1>{helper ? 'Your pods' : 'Pods'}</h1>
+      {!helper && (
+        <p className="muted">
+          A pod is a group of makers who make for each other. Only you can see pods and skill levels.
+        </p>
+      )}
       {notice && <p className="notice">{notice}</p>}
       {error && (
         <p className="error" role="alert">
@@ -64,15 +71,17 @@ export default function SwapPodsPage() {
           ))}
         </ul>
       )}
-      <form onSubmit={create}>
-        <label htmlFor="pod-name">New pod name</label>
-        <div className="row">
-          <input id="pod-name" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
-          <button type="submit" disabled={busy || !name.trim()}>
-            Create pod
-          </button>
-        </div>
-      </form>
+      {!helper && (
+        <form onSubmit={create}>
+          <label htmlFor="pod-name">New pod name</label>
+          <div className="row">
+            <input id="pod-name" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
+            <button type="submit" disabled={busy || !name.trim()}>
+              Create pod
+            </button>
+          </div>
+        </form>
+      )}
     </main>
   );
 }

@@ -130,3 +130,29 @@ export function packageShippedEmail(
     </div>`;
   return { subject, text, html };
 }
+
+/** Asks someone to help with some of a swap's pods. They become a helper only once they accept. */
+export function helperInviteEmail(
+  swap: { title: string },
+  invite: { inviterName: string; podNames: string[]; token: string; expiresOn: string },
+  appBaseUrl: string,
+): Email {
+  const link = `${appBaseUrl}/helper-invite/${invite.token}`;
+  const pods = invite.podNames.join(', ');
+  const podWord = invite.podNames.length === 1 ? 'pod' : 'pods';
+  const subject = `${swap.title}: would you help with a pod?`;
+  const lead = `${invite.inviterName} has asked you to be a helper for ${swap.title}, looking after the ${pods} ${podWord}.`;
+  const what =
+    "Helpers can see the people in their pods, their addresses and who they're making for, and can send them reminders. Only the organizer pairs people.";
+  const expires = `This invitation works until ${longDate(invite.expiresOn)}.`;
+  const text = ['Hello!', '', lead, '', what, '', 'To accept, sign in to Sew Swap here:', link, '', expires].join('\n');
+  const html = `
+    <div style="font-family: Arial, sans-serif; font-size: 18px; line-height: 1.5; max-width: 520px">
+      <p>Hello!</p>
+      <p>${escapeHtml(lead)}</p>
+      <p>${escapeHtml(what)}</p>
+      <p><a href="${link}" style="display:inline-block;background:#1a7f37;color:#fff;padding:14px 28px;border-radius:8px;text-decoration:none;font-size:20px">See the invitation</a></p>
+      <p>${escapeHtml(expires)}</p>
+    </div>`;
+  return { subject, text, html };
+}

@@ -1,7 +1,7 @@
 import type { Timestamp } from '@google-cloud/firestore';
 import type { AuthUser } from '../auth/users';
 import { hasRole } from '../auth/roles';
-import { col, memberId, toIso } from '../db/firestore';
+import { col, db, memberId, toIso } from '../db/firestore';
 
 /** The `swaps/{SwapId}` doc. Dates are stored as YYYY-MM-DD strings, which is what the API sends. */
 export type SwapDoc = {
@@ -50,6 +50,26 @@ export async function getSwap(swapId: string) {
 export async function canManage(user: AuthUser, swapId: string): Promise<boolean> {
   if (hasRole(user, 'admin')) return true;
   return (await col.swapMembers.doc(memberId(swapId, user.userId, 'manager')).get()).exists;
+}
+
+/** The `swapMembers` doc of a helper: the pods they look after (`'default'` is the Default pod). */
+export type HelperDoc = { SwapId: string; UserId: string; Role: 'helper'; PodIds: string[]; AddedBy: string; InviteId: string; CreatedAt: Timestamp };
+
+/** How someone may see a swap's people: as a manager (everything), or as a helper (only their pods, no skill). */
+export type SwapAccess = { kind: 'manager' } | { kind: 'helper'; userId: string; podIds: Set<string> };
+
+export async function swapAccess(user: AuthUser, swapId: string): Promise<SwapAccess | null> {
+  if (hasRole(user, 'admin')) return { kind: 'manager' };
+  const [manager, helper] = await db.getAll(
+    col.swapMembers.doc(memberId(swapId, user.userId, 'manager')),
+    col.swapMembers.doc(memberId(swapId, user.userId, 'helper')),
+  );
+  if (manager.exists) return { kind: 'manager' };
+  if (helper.exists) {
+    const podIds = (helper.data() as HelperDoc).PodIds ?? [];
+    if (podIds.length) return { kind: 'helper', userId: user.userId, podIds: new Set(podIds) };
+  }
+  return null;
 }
 
 export const swapParamsSchema = {

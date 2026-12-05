@@ -8,7 +8,7 @@ import { hmac, randomCode, randomToken, safeEqual } from './crypto';
 import { createSession } from './sessions';
 import { findOrCreateByEmail, normalizeEmail, type LoginResult } from './users';
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export type RequestLoginResult = { ok: true } | { ok: false; reason: 'invalid_email' | 'rate_limited' };
 export type VerifyResult = ({ ok: true; sessionToken: string } & LoginResult) | { ok: false };

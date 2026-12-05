@@ -1,0 +1,5 @@
+enable billing alarm for AWS
+enable billing alarm for GCP
+enable observablity for GCP
+review the google auth setup for GCP
+finish the SES setup for AWS

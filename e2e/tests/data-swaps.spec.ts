@@ -94,7 +94,7 @@ test("a manager's list shows only their swaps, with how many have joined", async
 test('/api/me/swaps lists joined and owned swaps separately, in list order', async () => {
   const user = await newUser('swapdata-mine');
   await admin.api.put(`/api/admin/users/${user.userId}/roles/swap_manager`, { data: {} });
-  expect(await getJson(user.api, '/api/me/swaps')).toEqual({ joined: [], owned: [] });
+  expect(await getJson(user.api, '/api/me/swaps')).toEqual({ joined: [], owned: [], helping: [] });
 
   const later = await createSwap(mgr.api, `Z joined ${run}`, { signUpOpens: day(-1) });
   const earlier = await createSwap(mgr.api, `A joined ${run}`, { signUpOpens: day(-3) });

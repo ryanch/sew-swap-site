@@ -21,7 +21,8 @@ export const col = {
   loginTokens: db.collection('loginTokens'), //      {TokenId}: Email, LinkTokenHash, CodeHash, Attempts, ExpiresAt, ConsumedAt, CreatedAt
   emailLog: db.collection('emailLog'), //            {EmailId}: UserId, SentAt, Kind, SwapId, Subject, Body, Status
   swaps: db.collection('swaps'), //                  {SwapId}: Title, Description, dates as 'YYYY-MM-DD', MakersPublishedAt/By, ...
-  swapMembers: db.collection('swapMembers'), //      memberId(): SwapId, UserId, Role, CreatedAt, SkillLevel, PodId, InstagramPublicConfirmed
+  swapMembers: db.collection('swapMembers'), //      memberId(): SwapId, UserId, Role, CreatedAt, SkillLevel, PodId, InstagramPublicConfirmed; helper rows: PodIds[], AddedBy, InviteId
+  helperInvites: db.collection('helperInvites'), //  {InviteId}: SwapId, Email, PodIds[], TokenHash, CreatedBy, CreatedAt, ExpiresAt, AcceptedAt, AcceptedBy, RevokedAt
   pods: db.collection('pods'), //                    {PodId}: SwapId, Name, CreatedAt
   assignments: db.collection('assignments'), //      assignmentId(): SwapId, MakerId, RecipientId, CreatedBy, CreatedAt, ConfirmedAt, ShippedAt, Carrier, TrackingNumber
 };

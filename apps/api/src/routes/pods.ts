@@ -12,17 +12,19 @@ import { planLoop } from '../pods/loop';
 import { planSplit } from '../pods/split';
 import { addressView } from './profile';
 import { carrierLabel, toShipment, type Shipment } from '../shipping/tracking';
-import { canManage, getSwap, swapParamsSchema } from '../swaps/access';
+import { canManage, getSwap, swapAccess, swapParamsSchema, type HelperDoc, type SwapAccess } from '../swaps/access';
 
 // Everything here is the swap manager's private view: skill levels, pods and who makes for whom
 // are never sent to participants. Every route answers 404 for a missing swap and 403 unless the
-// caller manages it (that swap's managers and admins).
+// caller manages it (that swap's managers and admins). A few read routes also let the swap's helpers
+// in (`refuseViewer`): they see only the people in their pods, never skill levels, and never who
+// makes for them.
 
 /** A maker can make for up to this many people (the CSV has a column for each). */
 export const MAX_RECIPIENTS = 5;
 
 /** Pod ids are UUIDs; this stands for "no pod", the Default pod every new sign-up is in. */
-const DEFAULT_POD = 'default';
+export const DEFAULT_POD = 'default';
 const DEFAULT_POD_NAME = 'Default';
 
 type MemberDoc = {
@@ -69,6 +71,8 @@ export type MemberFilters = {
   region?: string;
   skill?: string;
   needs?: 'maker' | 'recipient' | 'confirmation' | 'shipping';
+  /** Only people in these pods (a helper's pods). Not a query parameter. */
+  inPods?: Set<string>;
 };
 
 const filterProperties = {
@@ -144,6 +148,7 @@ function matches(r: MemberRow, f: MemberFilters, assignments: AssignmentDoc[]) {
   if (f.userId && r.UserId !== f.userId) return false;
   if (f.pod && (f.pod === DEFAULT_POD ? podOf(m) !== null : podOf(m) !== f.pod)) return false;
   if (f.exceptPod && (f.exceptPod === DEFAULT_POD ? podOf(m) === null : podOf(m) === f.exceptPod)) return false;
+  if (f.inPods && !f.inPods.has(podOf(m) ?? DEFAULT_POD)) return false;
   const q = f.q?.trim().toLowerCase().replace(/^@/, '');
   if (q) {
     const fields = [r.user.Email, r.name, r.profile?.InstagramHandle ?? ''];
@@ -166,7 +171,7 @@ function matches(r: MemberRow, f: MemberFilters, assignments: AssignmentDoc[]) {
 }
 
 /** One page of participants, keyset-paginated on UserId, with how many match in total. */
-async function queryMembers(swapId: string, f: MemberFilters, page: { after?: string; limit: number }, load: Load = {}, tx?: Transaction) {
+export async function queryMembers(swapId: string, f: MemberFilters, page: { after?: string; limit: number }, load: Load = {}, tx?: Transaction) {
   const data = await loadSwap(swapId, { ...load, people: true, assignments: load.assignments || !!f.needs }, tx, f.userId);
   const matching = data.members.filter((r) => matches(r, f, data.assignments));
   const after = page.after ?? '';
@@ -186,12 +191,16 @@ export async function countMembers(swapId: string, f: MemberFilters, tx?: Transa
   return data.members.filter((r) => matches(r, f, data.assignments)).length;
 }
 
-/** Who each of `userIds` makes for and who makes for them, with names and Instagram for display. */
-async function pairingsFor(data: SwapData, userIds: string[]) {
+/**
+ * Who each of `userIds` makes for and who makes for them, with names and Instagram for display.
+ * A helper never sees who makes for them: those pairings are left out.
+ */
+async function pairingsFor(data: SwapData, userIds: string[], access: SwapAccess = { kind: 'manager' }) {
   const makingFor = new Map<string, Paired[]>();
   const madeBy = new Map<string, Paired[]>();
   const ids = new Set(userIds);
-  const pairs = data.assignments.filter((a) => ids.has(a.MakerId) || ids.has(a.RecipientId));
+  const hidden = access.kind === 'helper' ? access.userId : null;
+  const pairs = data.assignments.filter((a) => (ids.has(a.MakerId) || ids.has(a.RecipientId)) && a.RecipientId !== hidden);
   if (pairs.length === 0) return { makingFor, madeBy };
   const people = new Map<string, Shown>();
   for (const r of data.members) {
@@ -217,9 +226,9 @@ async function pairingsFor(data: SwapData, userIds: string[]) {
   return { makingFor, madeBy };
 }
 
-function toMember(r: MemberRow, data: SwapData, pairs: Awaited<ReturnType<typeof pairingsFor>>) {
+function toMember(r: MemberRow, data: SwapData, pairs: Awaited<ReturnType<typeof pairingsFor>>, access: SwapAccess = { kind: 'manager' }) {
   const podId = podOf(r.member);
-  return {
+  const member = {
     userId: r.UserId,
     email: r.user.Email,
     displayName: r.user.DisplayName ?? null,
@@ -238,6 +247,16 @@ function toMember(r: MemberRow, data: SwapData, pairs: Awaited<ReturnType<typeof
     lastRemindedAt: toIso(data.reminded.confirm_reminder.get(r.UserId)),
     lastShipRemindedAt: toIso(data.reminded.ship_reminder.get(r.UserId)),
   };
+  // Managers rate skill; helpers don't see it (undefined is left out of the JSON).
+  return access.kind === 'helper' ? { ...member, skillLevel: undefined } : member;
+}
+
+/** A helper's view is limited to their pods and has no skill filter. Returns an error message, or the filters to use. */
+export function scopeFilters(access: SwapAccess, f: MemberFilters): MemberFilters | string {
+  if (access.kind === 'manager') return f;
+  if (f.skill) return "Helpers can't filter by skill.";
+  if (f.pod && !access.podIds.has(f.pod)) return "That pod isn't one of yours.";
+  return { ...f, inPods: access.podIds };
 }
 
 const swapParams = swapParamsSchema;
@@ -259,6 +278,51 @@ export async function refuse(req: FastifyRequest<{ Params: { swapId: string } }>
     return true;
   }
   return false;
+}
+
+/**
+ * 404/403 guard for the routes helpers may use too. Returns the caller's access, or null when the
+ * reply has been sent.
+ */
+export async function refuseViewer(req: FastifyRequest<{ Params: { swapId: string } }>, reply: FastifyReply) {
+  if (!(await getSwap(req.params.swapId))) {
+    reply.code(404).send({ error: 'That swap was not found.' });
+    return null;
+  }
+  const access = await swapAccess(req.user!, req.params.swapId);
+  if (!access) reply.code(403).send({ error: "You can't manage this swap." });
+  return access;
+}
+
+/** Helpers of a swap, read in a transaction. */
+const helpersOf = async (tx: Transaction, swapId: string) =>
+  rows<HelperDoc>(await tx.get(col.swapMembers.where('SwapId', '==', swapId).where('Role', '==', 'helper')));
+
+type InviteDoc = { InviteId: string; PodIds: string[]; AcceptedAt: Timestamp | null; RevokedAt: Timestamp | null };
+
+/** Pending invites of a swap, read in a transaction. */
+const pendingInvitesOf = async (tx: Transaction, swapId: string) =>
+  rows<InviteDoc>(await tx.get(col.helperInvites.where('SwapId', '==', swapId))).filter((i) => !i.AcceptedAt && !i.RevokedAt);
+
+/**
+ * Gives helpers (and pending invites) of `podId` the pods in `replacement` instead. A helper left
+ * with no pods stays a helper with nothing to see, so the manager can give them new ones.
+ */
+function replacePodForHelpers(
+  tx: Transaction,
+  swapId: string,
+  helpers: HelperDoc[],
+  invites: InviteDoc[],
+  podId: string,
+  replacement: string[],
+) {
+  const swapIn = (ids: string[]) => [...new Set(ids.flatMap((id) => (id === podId ? replacement : [id])))];
+  for (const h of helpers) {
+    if (h.PodIds.includes(podId)) tx.update(col.swapMembers.doc(memberId(swapId, h.UserId, 'helper')), { PodIds: swapIn(h.PodIds) });
+  }
+  for (const i of invites) {
+    if (i.PodIds.includes(podId)) tx.update(col.helperInvites.doc(i.InviteId), { PodIds: swapIn(i.PodIds) });
+  }
 }
 
 /** Default first, then the swap's pods by name (numbers in order), each with how many people it has. */
@@ -320,11 +384,19 @@ export async function podRoutes(app: FastifyInstance) {
       },
     },
     async (req, reply) => {
-      if (await refuse(req, reply)) return reply;
-      const { limit = 100, after, ...filters } = req.query;
+      const access = await refuseViewer(req, reply);
+      if (!access) return reply;
+      const { limit = 100, after, ...asked } = req.query;
+      const filters = scopeFilters(access, asked);
+      if (typeof filters === 'string') return reply.code(400).send({ error: filters });
       const page = await queryMembers(req.params.swapId, filters, { after, limit }, { pods: true, assignments: true, reminders: true });
-      const pairs = await pairingsFor(page.data, page.rows.map((r) => r.UserId));
-      return { members: page.rows.map((r) => toMember(r, page.data, pairs)), total: page.total, nextCursor: page.nextCursor };
+      const pairs = await pairingsFor(page.data, page.rows.map((r) => r.UserId), access);
+      return {
+        members: page.rows.map((r) => toMember(r, page.data, pairs, access)),
+        total: page.total,
+        nextCursor: page.nextCursor,
+        access: accessView(access),
+      };
     },
   );
 
@@ -332,17 +404,22 @@ export async function podRoutes(app: FastifyInstance) {
     '/api/swaps/:swapId/members/:userId',
     { ...auth, schema: { params: withParams('userId') } },
     async (req, reply) => {
-      if (await refuse(req, reply)) return reply;
+      const access = await refuseViewer(req, reply);
+      if (!access) return reply;
       const { swapId, userId } = req.params;
-      const { rows: found, data } = await queryMembers(swapId, { userId }, { limit: 1 }, { pods: true, assignments: true, reminders: true });
-      if (!found[0]) return reply.code(404).send({ error: "That person isn't in this swap." });
+      const filters = scopeFilters(access, { userId }) as MemberFilters;
+      const { rows: found, data } = await queryMembers(swapId, filters, { limit: 1 }, { pods: true, assignments: true, reminders: true });
+      if (!found[0]) {
+        return reply.code(404).send({ error: access.kind === 'helper' ? "That person isn't in your pods." : "That person isn't in this swap." });
+      }
       const r = found[0];
       const p = r.profile;
       return {
         member: {
-          ...toMember(r, data, await pairingsFor(data, [userId])),
+          ...toMember(r, data, await pairingsFor(data, [userId], access), access),
           address: p?.Country ? addressView(p) : null,
         },
+        access: accessView(access),
       };
     },
   );
@@ -376,8 +453,13 @@ export async function podRoutes(app: FastifyInstance) {
   );
 
   app.get<{ Params: { swapId: string } }>('/api/swaps/:swapId/pods', { ...auth, schema: { params: swapParams } }, async (req, reply) => {
-    if (await refuse(req, reply)) return reply;
-    return { pods: podList(await loadSwap(req.params.swapId, { pods: true })) };
+    const access = await refuseViewer(req, reply);
+    if (!access) return reply;
+    const pods = podList(await loadSwap(req.params.swapId, { pods: true }));
+    return {
+      pods: access.kind === 'helper' ? pods.filter((p) => access.podIds.has(p.podId)) : pods,
+      access: accessView(access),
+    };
   });
 
   const nameBody = {
@@ -435,7 +517,10 @@ export async function podRoutes(app: FastifyInstance) {
         if (podId === DEFAULT_POD) throw new Problem(`The ${DEFAULT_POD_NAME} pod can't be deleted.`);
         if (!(await podExists(tx, swapId, podId))) throw new Problem('That pod was not found.', 404);
         const members = rows<MemberDoc>(await tx.get(participantsQuery(swapId).where('PodId', '==', podId)));
+        const [helpers, invites] = await Promise.all([helpersOf(tx, swapId), pendingInvitesOf(tx, swapId)]);
         for (const m of members) tx.update(memberRef(swapId, m.UserId), { PodId: null });
+        // Its helpers lose it. They don't get Default: that could be far more people.
+        replacePodForHelpers(tx, swapId, helpers, invites, podId, []);
         tx.delete(col.pods.doc(podId));
         return true;
       });
@@ -492,6 +577,7 @@ export async function podRoutes(app: FastifyInstance) {
       const { size } = req.body;
       const created = await inTransaction(reply, async (tx) => {
         const data = await loadSwap(swapId, { people: true, pods: true }, tx);
+        const [helpers, invites] = await Promise.all([helpersOf(tx, swapId), pendingInvitesOf(tx, swapId)]);
         const pods = podList(data);
         const pod = pods.find((p) => p.podId === podId);
         if (!pod) throw new Problem('That pod was not found.', 404);
@@ -516,8 +602,10 @@ export async function podRoutes(app: FastifyInstance) {
           tx.create(col.pods.doc(p.podId), { SwapId: swapId, PodId: p.podId, Name: p.name, CreatedAt: now() });
           for (const userId of p.userIds) tx.update(memberRef(swapId, userId), { PodId: p.podId });
         }
-        // The old pod is empty now. Default always stays.
+        // The old pod is empty now. Default always stays. Its helpers look after the new pods.
         if (podId !== DEFAULT_POD) tx.delete(col.pods.doc(podId));
+        const newIds = made.map((p) => p.podId);
+        replacePodForHelpers(tx, swapId, helpers, invites, podId, podId === DEFAULT_POD ? [DEFAULT_POD, ...newIds] : newIds);
         return made.map(({ userIds: _, ...p }) => p);
       });
       return created && { pods: created };
@@ -609,11 +697,14 @@ export async function podRoutes(app: FastifyInstance) {
     '/api/swaps/:swapId/export.csv',
     { ...auth, schema: { params: swapParams } },
     async (req, reply) => {
-      if (await refuse(req, reply)) return reply;
+      const access = await refuseViewer(req, reply);
+      if (!access) return reply;
+      const helper = access.kind === 'helper';
       const { swapId } = req.params;
       const swap = (await getSwap(swapId))!;
-      const { rows: list, data } = await queryMembers(swapId, {}, { limit: 100_000 }, { pods: true, assignments: true });
-      const pairs = await pairingsFor(data, list.map((r) => r.UserId));
+      const filters = scopeFilters(access, {}) as MemberFilters;
+      const { rows: list, data } = await queryMembers(swapId, filters, { limit: 100_000 }, { pods: true, assignments: true });
+      const pairs = await pairingsFor(data, list.map((r) => r.UserId), access);
       const label = (p: Shown) => (p.instagramHandle ? `${p.name} (@${p.instagramHandle})` : p.name);
       const members = list
         .map((r) => toMember(r, data, pairs))
@@ -628,7 +719,7 @@ export async function podRoutes(app: FastifyInstance) {
         [
           'Name', 'Email', 'Instagram', 'Instagram link', 'Instagram confirmed', 'Name on package',
           'Address line 1', 'Address line 2', 'City', 'State/Region', 'Postal code', 'Country',
-          'Pod', 'Skill level',
+          'Pod', ...(helper ? [] : ['Skill level']),
           // Each person they make for, then whether the maker has confirmed and shipped that one.
           ...Array.from({ length: MAX_RECIPIENTS }, (_, i) => {
             const make = i === 0 ? 'Make' : `Make ${i + 1}`;
@@ -652,7 +743,7 @@ export async function podRoutes(app: FastifyInstance) {
             p?.PostalCode ?? null,
             p?.Country ?? null,
             m.pod.name,
-            m.skillLevel,
+            ...(helper ? [] : [m.skillLevel]),
             ...Array.from({ length: MAX_RECIPIENTS }, (_, i) => {
               const made = m.makingFor[i];
               if (!made) return ['', '', '', '', ''];
@@ -676,6 +767,11 @@ export async function podRoutes(app: FastifyInstance) {
         .send(csv);
     },
   );
+}
+
+/** What the pages need to know about the caller: helpers get a read-only view of their pods. */
+export function accessView(access: SwapAccess) {
+  return access.kind === 'helper' ? { role: 'helper' as const, podIds: [...access.podIds] } : { role: 'manager' as const };
 }
 
 /** A new, unconfirmed and unshipped pairing. */

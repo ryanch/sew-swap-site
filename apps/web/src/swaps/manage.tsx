@@ -180,6 +180,7 @@ export function MemberRow({
   member,
   onChange,
   published,
+  helper,
   children,
 }: {
   swapId: string;
@@ -187,6 +188,8 @@ export function MemberRow({
   onChange: (m: SwapMember) => void;
   /** Makers are published, so show who has confirmed. */
   published?: boolean;
+  /** A helper's read-only view: no skill picker. */
+  helper?: boolean;
   children?: ReactNode;
 }) {
   const place = [member.city, member.region, member.country].filter(Boolean).join(', ');
@@ -203,7 +206,7 @@ export function MemberRow({
       </div>
       <div className="member-tools">
         <InstagramLink handle={member.instagramHandle} confirmed={member.instagramConfirmed} />
-        <SkillSelect swapId={swapId} member={member} onSaved={(skillLevel) => onChange({ ...member, skillLevel })} />
+        {!helper && <SkillSelect swapId={swapId} member={member} onSaved={(skillLevel) => onChange({ ...member, skillLevel })} />}
         <span>
           Pod: <Link to={podPath(swapId, member.pod.podId)}>{member.pod.name}</Link>
         </span>

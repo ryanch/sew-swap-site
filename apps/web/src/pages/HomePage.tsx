@@ -26,12 +26,12 @@ export default function HomePage() {
   const navigate = useNavigate();
   const location = useLocation();
   const [params] = useSearchParams();
-  const [mine, setMine] = useState<{ joined: Swap[]; owned: Swap[] }>({ joined: [], owned: [] });
+  const [mine, setMine] = useState<{ joined: Swap[]; owned: Swap[]; helping: Swap[] }>({ joined: [], owned: [], helping: [] });
   const [toConfirm, setToConfirm] = useState(0);
   const [toShip, setToShip] = useState(0);
 
   useEffect(() => {
-    api<{ joined: Swap[]; owned: Swap[] }>('/api/me/swaps')
+    api<{ joined: Swap[]; owned: Swap[]; helping: Swap[] }>('/api/me/swaps')
       .then(setMine)
       .catch(() => {});
     api<{ makes: Make[] }>('/api/me/makes')
@@ -68,6 +68,13 @@ export default function HomePage() {
             Add your tracking number ({toShip})
           </Link>
         </div>
+      )}
+      {mine.helping.length > 0 && (
+        <p>
+          <Link className="button full" to="/my-pods">
+            Manage my pods
+          </Link>
+        </p>
       )}
       <SwapSection title="Swaps You've Joined" swaps={mine.joined} />
       <SwapSection title="Swaps You Own" swaps={mine.owned} />
