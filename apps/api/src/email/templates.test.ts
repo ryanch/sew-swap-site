@@ -57,3 +57,16 @@ test('the helper invite links to the invitation, names the pods and escapes HTML
   assert.ok(!email.html.includes('<b>'));
   assert.ok(email.html.includes('Pat &lt;b&gt;'));
 });
+
+test('super helper invites say they help run the whole swap, without naming pods', () => {
+  const email = helperInviteEmail(
+    swap,
+    { inviterName: 'Pat', podNames: [], super: true, token: 'tok-456', expiresOn: '2026-12-18' },
+    'https://sew.example',
+  );
+  assert.match(email.subject, /help run this swap/);
+  assert.match(email.text, /super helper/);
+  assert.match(email.text, /Only the organizer can delete the swap/);
+  assert.ok(!/ pods?\./.test(email.text.split('\n')[2]));
+  assert.match(email.text, /https:\/\/sew\.example\/helper-invite\/tok-456/);
+});

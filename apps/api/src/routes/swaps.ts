@@ -9,7 +9,7 @@ import { col, db, getMany, inTransaction, memberId, now, Problem, rows, todayUtc
 import type { ProfileDoc } from '../db/people';
 import { validateAddress } from '../profile/address';
 import { toShipment, type Shipment } from '../shipping/tracking';
-import { bySignUpOpens, canManage, getSwap, swapParamsSchema, toSwap, type SwapDoc } from '../swaps/access';
+import { bySignUpOpens, canDelete, canManage, getSwap, isSuper, swapParamsSchema, toSwap, type SwapDoc } from '../swaps/access';
 import { addressColumns } from './profile';
 
 type JoinBody = { address?: unknown; instagramPublicConfirmed?: boolean } | undefined;
@@ -59,14 +59,17 @@ function columns(body: SwapBody) {
   };
 }
 
-type MemberDoc = { SwapId: string; UserId: string; Role: string; CreatedAt: Timestamp; PodIds?: string[] };
+type MemberDoc = { SwapId: string; UserId: string; Role: string; CreatedAt: Timestamp; PodIds?: string[]; Super?: boolean };
 type PackageDoc = { MakerId: string; RecipientId: string; ShippedAt: Timestamp | null; Carrier: string | null; TrackingNumber: string | null };
 
-/** Swaps the caller is a manager of (every swap, for admins: `null`). */
+/** Whether a member doc lets its person run the swap: a manager, or a super helper. */
+const runs = (m: MemberDoc) => m.Role === 'manager' || (m.Role === 'helper' && isSuper(m));
+
+/** Swaps the caller is a manager or super helper of (every swap, for admins: `null`). */
 async function managedSwapIds(user: AuthUser): Promise<Set<string> | null> {
   if (hasRole(user, 'admin')) return null;
-  const snap = await col.swapMembers.where('UserId', '==', user.userId).where('Role', '==', 'manager').get();
-  return new Set(rows<MemberDoc>(snap).map((m) => m.SwapId));
+  const snap = await col.swapMembers.where('UserId', '==', user.userId).where('Role', 'in', ['manager', 'helper']).get();
+  return new Set(rows<MemberDoc>(snap).filter(runs).map((m) => m.SwapId));
 }
 
 /** Sign-up numbers are only for the swap's managers and admins. */
@@ -98,22 +101,22 @@ export async function swapRoutes(app: FastifyInstance) {
     return { swaps: await toListedSwaps(rows<SwapDoc>(swaps), managed) };
   });
 
-  // For the home page: swaps the caller joined as a participant, swaps they own as a manager, and
-  // swaps they help with (with how many pods; a helper whose pods were all deleted has none).
+  // For the home page: swaps the caller joined as a participant, swaps they run (as a manager or a
+  // super helper), and swaps they help with (with how many pods; a helper whose pods were all
+  // deleted has none).
   app.get('/api/me/swaps', auth, async (req) => {
     const members = rows<MemberDoc>(await col.swapMembers.where('UserId', '==', req.user!.userId).get());
     const swaps = await getMany<SwapDoc>(col.swaps, members.map((m) => m.SwapId));
-    const list = (role: string) =>
-      members
-        .filter((m) => m.Role === role && swaps.has(m.SwapId))
-        .map((m) => swaps.get(m.SwapId)!)
-        .sort(bySignUpOpens)
-        .map(toSwap);
+    const list = (keep: (m: MemberDoc) => boolean) => [
+      ...new Map(members.filter((m) => keep(m) && swaps.has(m.SwapId)).map((m) => [m.SwapId, swaps.get(m.SwapId)!])).values(),
+    ]
+      .sort(bySignUpOpens)
+      .map(toSwap);
     const helping = members
-      .filter((m) => m.Role === 'helper' && swaps.has(m.SwapId))
+      .filter((m) => m.Role === 'helper' && !isSuper(m) && swaps.has(m.SwapId))
       .sort((a, b) => bySignUpOpens(swaps.get(a.SwapId)!, swaps.get(b.SwapId)!))
       .map((m) => ({ ...toSwap(swaps.get(m.SwapId)!), podCount: m.PodIds?.length ?? 0 }));
-    return { joined: list('participant'), owned: list('manager'), helping };
+    return { joined: list((m) => m.Role === 'participant'), owned: list(runs), helping };
   });
 
   app.get('/api/swaps/mine', manager, async (req) => {
@@ -129,9 +132,10 @@ export async function swapRoutes(app: FastifyInstance) {
       const swap = await getSwap(req.params.swapId);
       if (!swap) return reply.code(404).send({ error: 'That swap was not found.' });
       const userId = req.user!.userId;
-      const [membership, canEdit, helper] = await Promise.all([
+      const [membership, canEdit, deletable, helper] = await Promise.all([
         col.swapMembers.doc(memberId(swap.swapId, userId, 'participant')).get(),
         canManage(req.user!, swap.swapId),
+        canDelete(req.user!, swap.swapId),
         col.swapMembers.doc(memberId(swap.swapId, userId, 'helper')).get(),
       ]);
       // Packages on their way to the caller. Only the tracking: who made it stays a surprise.
@@ -146,8 +150,10 @@ export async function swapRoutes(app: FastifyInstance) {
       return {
         swap,
         canEdit,
-        // The pods the caller helps with, or null when they aren't a helper.
-        helperPods: helper.exists ? ((helper.data() as MemberDoc).PodIds ?? []) : null,
+        canDelete: deletable,
+        // The pods the caller helps with, or null when they aren't a helper (or are a super helper,
+        // who sees everything through canEdit).
+        helperPods: helper.exists && !isSuper(helper.data() as MemberDoc) ? ((helper.data() as MemberDoc).PodIds ?? []) : null,
         signUpStatus: signUpStatus(swap),
         membership: membership.exists ? { joinedAt: toIso((membership.data() as MemberDoc).CreatedAt), packages } : null,
       };
@@ -291,7 +297,7 @@ export async function swapRoutes(app: FastifyInstance) {
       const { swapId } = req.params;
       const swap = await getSwap(swapId);
       if (!swap) return reply.code(404).send({ error: 'That swap was not found.' });
-      if (!(await canManage(req.user!, swapId))) {
+      if (!(await canDelete(req.user!, swapId))) {
         return reply.code(403).send({ error: "You can't delete this swap." });
       }
       if (req.body.confirmTitle.trim() !== swap.title) {
