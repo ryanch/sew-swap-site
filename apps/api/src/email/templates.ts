@@ -134,16 +134,19 @@ export function packageShippedEmail(
 /** Asks someone to help with some of a swap's pods. They become a helper only once they accept. */
 export function helperInviteEmail(
   swap: { title: string },
-  invite: { inviterName: string; podNames: string[]; token: string; expiresOn: string },
+  invite: { inviterName: string; podNames: string[]; super?: boolean; token: string; expiresOn: string },
   appBaseUrl: string,
 ): Email {
   const link = `${appBaseUrl}/helper-invite/${invite.token}`;
   const pods = invite.podNames.join(', ');
   const podWord = invite.podNames.length === 1 ? 'pod' : 'pods';
-  const subject = `${swap.title}: would you help with a pod?`;
-  const lead = `${invite.inviterName} has asked you to be a helper for ${swap.title}, looking after the ${pods} ${podWord}.`;
-  const what =
-    "Helpers can see the people in their pods, their addresses and who they're making for, and can send them reminders. Only the organizer pairs people.";
+  const subject = invite.super ? `${swap.title}: would you help run this swap?` : `${swap.title}: would you help with a pod?`;
+  const lead = invite.super
+    ? `${invite.inviterName} has asked you to be a super helper for ${swap.title}, helping to run the whole swap.`
+    : `${invite.inviterName} has asked you to be a helper for ${swap.title}, looking after the ${pods} ${podWord}.`;
+  const what = invite.super
+    ? 'Super helpers can do everything the organizer can: see everyone who signed up, pair people, send the partner emails and add other helpers. Only the organizer can delete the swap.'
+    : "Helpers can see the people in their pods, their addresses and who they're making for, and can send them reminders. Only the organizer pairs people.";
   const expires = `This invitation works until ${longDate(invite.expiresOn)}.`;
   const text = ['Hello!', '', lead, '', what, '', 'To accept, sign in to Sew Swap here:', link, '', expires].join('\n');
   const html = `

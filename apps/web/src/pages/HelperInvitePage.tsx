@@ -5,6 +5,7 @@ import { useAuth } from '../auth/AuthContext';
 
 type Invite = {
   swap: { swapId: string; title: string };
+  super: boolean;
   pods: { podId: string; name: string }[];
   inviterName: string | null;
   status: 'pending' | 'expired' | 'revoked' | 'accepted';
@@ -45,7 +46,7 @@ export default function HelperInvitePage() {
 
   return (
     <main className="stack">
-      <h1>Be a helper</h1>
+      <h1>{invite?.super ? 'Be a super helper' : 'Be a helper'}</h1>
       {error && (
         <p className="error" role="alert">
           {error}
@@ -54,14 +55,43 @@ export default function HelperInvitePage() {
       {invite && done && (
         <div className="notice stack">
           <p className="tight">
-            <strong>You're a helper for {invite.swap.title}.</strong> Thank you!
+            <strong>
+              You're a {invite.super ? 'super helper' : 'helper'} for {invite.swap.title}.
+            </strong>{' '}
+            Thank you!
           </p>
-          <Link className="button full" to={`/my-pods/${invite.swap.swapId}`}>
-            Manage my pods
-          </Link>
+          {invite.super ? (
+            <Link className="button full" to={`/swaps/${invite.swap.swapId}`}>
+              Go to the swap
+            </Link>
+          ) : (
+            <Link className="button full" to={`/my-pods/${invite.swap.swapId}`}>
+              Manage my pods
+            </Link>
+          )}
         </div>
       )}
-      {invite && !done && invite.status === 'pending' && (
+      {invite && !done && invite.status === 'pending' && invite.super && (
+        <>
+          <p>
+            {invite.inviterName ?? 'The organizer'} has asked you to be a super helper for <strong>{invite.swap.title}</strong>,
+            helping to run the whole swap.
+          </p>
+          <p>As a super helper you can do everything the organizer can:</p>
+          <ul>
+            <li>see everyone who signed up, their addresses and skill levels</li>
+            <li>sort people into pods and decide who makes for whom</li>
+            <li>send the partner emails and reminders</li>
+            <li>edit the swap and add other helpers</li>
+          </ul>
+          <p className="muted">Only the organizer can delete the swap.</p>
+          <p className="muted small">You're signed in as {user?.email}.</p>
+          <button className="full" disabled={busy} onClick={accept}>
+            Yes, I'll help
+          </button>
+        </>
+      )}
+      {invite && !done && invite.status === 'pending' && !invite.super && (
         <>
           <p>
             {invite.inviterName ?? 'The organizer'} has asked you to help with <strong>{invite.swap.title}</strong>, looking after{' '}

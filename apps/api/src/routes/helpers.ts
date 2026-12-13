@@ -10,13 +10,15 @@ import { col, inTransaction, memberId, now, Problem, rows, toIso } from '../db/f
 import { lookupPeople, type UserDoc } from '../db/people';
 import { sendMail, sendUserMail } from '../email/mailer';
 import { helperInviteEmail } from '../email/templates';
-import { getSwap, swapParamsSchema, type HelperDoc } from '../swaps/access';
+import { getSwap, isSuper, swapParamsSchema, type HelperDoc } from '../swaps/access';
 import { DEFAULT_POD, queryMembers, refuse } from './pods';
 
 // Helpers look after some of a swap's pods (see refuseViewer in routes/pods.ts for what they see).
 // A manager invites someone by email, or picks one of the swap's participants; the invite email has
 // a link, and the person becomes a helper only when they open it, sign in and accept. Whoever accepts
 // becomes the helper, so the manager sees who that was and can remove them.
+// A super helper (`Super` on the invite and the helper doc) runs the whole swap like a manager,
+// except deleting it (see canManage and canDelete in swaps/access.ts). They have no pods.
 
 /** How long an invite link works. */
 const INVITE_DAYS = 14;
@@ -29,6 +31,7 @@ type InviteDoc = {
   SwapId: string;
   Email: string;
   PodIds: string[];
+  Super?: boolean;
   TokenHash: string;
   CreatedBy: string;
   CreatedAt: Timestamp;
@@ -104,7 +107,14 @@ export async function helperRoutes(app: FastifyInstance) {
           .filter((h) => people.has(h.UserId))
           .map((h) => {
             const p = people.get(h.UserId)!;
-            return { userId: h.UserId, name: p.name, email: p.email, pods: namedPods(h.PodIds, names), addedAt: toIso(h.CreatedAt) };
+            return {
+              userId: h.UserId,
+              name: p.name,
+              email: p.email,
+              super: isSuper(h),
+              pods: namedPods(h.PodIds, names),
+              addedAt: toIso(h.CreatedAt),
+            };
           })
           .sort((a, b) => a.name.localeCompare(b.name)),
         invites: rows<InviteDoc>(inviteSnap)
@@ -113,6 +123,7 @@ export async function helperRoutes(app: FastifyInstance) {
           .map((i) => ({
             inviteId: i.InviteId,
             email: i.Email,
+            super: isSuper(i),
             pods: namedPods(i.PodIds, names),
             createdAt: toIso(i.CreatedAt),
             expiresAt: toIso(i.ExpiresAt),
@@ -151,7 +162,7 @@ export async function helperRoutes(app: FastifyInstance) {
     },
   );
 
-  app.post<{ Params: { swapId: string }; Body: { userId?: string; email?: string; podIds: string[] } }>(
+  app.post<{ Params: { swapId: string }; Body: { userId?: string; email?: string; podIds?: string[]; super?: boolean } }>(
     '/api/swaps/:swapId/helper-invites',
     {
       ...auth,
@@ -159,9 +170,13 @@ export async function helperRoutes(app: FastifyInstance) {
         params: swapParamsSchema,
         body: {
           type: 'object',
-          required: ['podIds'],
           additionalProperties: false,
-          properties: { userId: { type: 'string', maxLength: 36 }, email: { type: 'string', maxLength: 320 }, podIds: podIdsSchema },
+          properties: {
+            userId: { type: 'string', maxLength: 36 },
+            email: { type: 'string', maxLength: 320 },
+            podIds: podIdsSchema,
+            super: { type: 'boolean' },
+          },
         },
       },
     },
@@ -169,6 +184,8 @@ export async function helperRoutes(app: FastifyInstance) {
       if (await refuse(req, reply)) return reply;
       const { swapId } = req.params;
       const { userId, podIds } = req.body;
+      const asSuper = req.body.super === true;
+      if (!asSuper && !podIds) return reply.code(400).send({ error: 'Please pick at least one pod.' });
       if (!userId === !req.body.email) return reply.code(400).send({ error: 'Please pick a person or type an email address.' });
       const token = randomToken();
       const inviteId = randomUUID();
@@ -187,9 +204,13 @@ export async function helperRoutes(app: FastifyInstance) {
           const index = await tx.get(col.userEmails.doc(email));
           accountId = index.exists ? (index.get('UserId') as string) : null;
         }
-        const ids = checkPods(podIds, names);
+        // Super helpers see every pod, so they're given none.
+        const ids = asSuper ? [] : checkPods(podIds!, names);
         if (accountId && (await tx.get(helperRef(swapId, accountId))).exists) {
-          throw new Problem('That person is already a helper. Change their pods instead.', 409);
+          throw new Problem(
+            asSuper ? 'That person is already a helper. Make them a super helper instead.' : 'That person is already a helper. Change their pods instead.',
+            409,
+          );
         }
         const invites = rows<InviteDoc>(await tx.get(col.helperInvites.where('SwapId', '==', swapId)));
         const pending = invites.filter((i) => inviteStatus(i) === 'pending');
@@ -206,6 +227,7 @@ export async function helperRoutes(app: FastifyInstance) {
           SwapId: swapId,
           Email: email,
           PodIds: ids,
+          ...(asSuper ? { Super: true } : {}),
           TokenHash: hmac(token),
           CreatedBy: req.user!.userId,
           CreatedAt: at,
@@ -226,6 +248,7 @@ export async function helperRoutes(app: FastifyInstance) {
         {
           inviterName: req.user!.displayName || req.user!.email,
           podNames: pods.map((p) => p.name),
+          super: asSuper,
           token,
           expiresOn: toIso(invite.ExpiresAt)!.slice(0, 10),
         },
@@ -241,7 +264,7 @@ export async function helperRoutes(app: FastifyInstance) {
         req.log.error({ err, inviteId }, 'Could not send helper invite');
       }
       return reply.code(201).send({
-        invite: { inviteId, email: invite.Email, pods, createdAt: toIso(invite.CreatedAt), expiresAt: toIso(invite.ExpiresAt), status: 'pending' },
+        invite: { inviteId, email: invite.Email, super: asSuper, pods, createdAt: toIso(invite.CreatedAt), expiresAt: toIso(invite.ExpiresAt), status: 'pending' },
         emailed,
       });
     },
@@ -264,27 +287,40 @@ export async function helperRoutes(app: FastifyInstance) {
     },
   );
 
-  app.put<{ Params: { swapId: string; userId: string }; Body: { podIds: string[] } }>(
+  // Changes a helper's pods, or makes them a super helper (`super: true`) or a regular one again
+  // (`super: false`, which needs pods: these, or the ones they still have).
+  app.put<{ Params: { swapId: string; userId: string }; Body: { podIds?: string[]; super?: boolean } }>(
     '/api/swaps/:swapId/helpers/:userId',
     {
       ...auth,
       schema: {
         params: params('userId'),
-        body: { type: 'object', required: ['podIds'], additionalProperties: false, properties: { podIds: podIdsSchema } },
+        body: {
+          type: 'object',
+          minProperties: 1,
+          additionalProperties: false,
+          properties: { podIds: podIdsSchema, super: { type: 'boolean' } },
+        },
       },
     },
     async (req, reply) => {
       if (await refuse(req, reply)) return reply;
       const { swapId, userId } = req.params;
-      const pods = await inTransaction(reply, async (tx) => {
+      const result = await inTransaction(reply, async (tx) => {
         const names = await podNames(swapId, tx);
         const ref = helperRef(swapId, userId);
-        if (!(await tx.get(ref)).exists) throw new Problem("That person isn't a helper here.", 404);
-        const ids = checkPods(req.body.podIds, names);
-        tx.update(ref, { PodIds: ids });
-        return namedPods(ids, names);
+        const snap = await tx.get(ref);
+        if (!snap.exists) throw new Problem("That person isn't a helper here.", 404);
+        const helper = snap.data() as HelperDoc;
+        const asSuper = req.body.super ?? isSuper(helper);
+        const ids = req.body.podIds
+          ? checkPods(req.body.podIds, names)
+          : (helper.PodIds ?? []).filter((id) => names.has(id));
+        if (!asSuper && ids.length === 0) throw new Problem('Please pick at least one pod.');
+        tx.update(ref, { PodIds: ids, Super: asSuper });
+        return { super: asSuper, pods: namedPods(ids, names) };
       });
-      return pods && { pods };
+      return result || reply;
     },
   );
 
@@ -316,6 +352,7 @@ export async function helperRoutes(app: FastifyInstance) {
     ]);
     return {
       swap: { swapId: swap.swapId, title: swap.title },
+      super: isSuper(invite),
       pods: namedPods(invite.PodIds, names),
       inviterName: inviter.get(invite.CreatedBy)?.name ?? null,
       status: inviteStatus(invite),
@@ -344,17 +381,19 @@ export async function helperRoutes(app: FastifyInstance) {
         const ref = helperRef(invite.SwapId, userId);
         const existing = await tx.get(ref);
         const ids = invite.PodIds.filter((id) => names.has(id));
-        if (ids.length === 0) throw new Problem('The pods in this invitation no longer exist. Please ask the organizer for a new one.', 410);
+        if (ids.length === 0 && !isSuper(invite)) throw new Problem('The pods in this invitation no longer exist. Please ask the organizer for a new one.', 410);
         const at = now();
         if (existing.exists) {
           const merged = [...new Set([...((existing.data() as HelperDoc).PodIds ?? []), ...ids])];
-          tx.update(ref, { PodIds: merged });
+          // A super invite promotes an existing helper; a regular one never demotes a super helper.
+          tx.update(ref, { PodIds: merged, ...(isSuper(invite) ? { Super: true } : {}) });
         } else {
           const helper: HelperDoc = {
             SwapId: invite.SwapId,
             UserId: userId,
             Role: 'helper',
             PodIds: ids,
+            ...(isSuper(invite) ? { Super: true } : {}),
             AddedBy: invite.CreatedBy,
             InviteId: invite.InviteId,
             CreatedAt: at,
@@ -385,6 +424,7 @@ export async function helperRoutes(app: FastifyInstance) {
       }
       return {
         swap,
+        super: isSuper(helper.data() as HelperDoc),
         pods: namedPods((helper.data() as HelperDoc).PodIds ?? [], names).map((p) => ({ ...p, count: counts.get(p.podId) ?? 0 })),
       };
     },

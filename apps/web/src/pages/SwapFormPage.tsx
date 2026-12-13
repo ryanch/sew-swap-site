@@ -22,6 +22,8 @@ export default function SwapFormPage() {
   const [form, setForm] = useState<Form>(EMPTY);
   const [loading, setLoading] = useState(!!swapId);
   const [canEdit, setCanEdit] = useState(true);
+  // Super helpers can edit a swap but not delete it.
+  const [canDelete, setCanDelete] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [savedTitle, setSavedTitle] = useState('');
@@ -33,13 +35,14 @@ export default function SwapFormPage() {
     if (!swapId) return;
     // A load that finishes after cleanup (StrictMode runs effects twice) must not overwrite what was typed.
     let stale = false;
-    api<{ swap: Swap; canEdit: boolean }>(`/api/swaps/${swapId}`)
-      .then(({ swap: { swapId: _id, makersPublishedAt: publishedAt, swapperCount: _count, ...rest }, canEdit }) => {
+    api<{ swap: Swap; canEdit: boolean; canDelete: boolean }>(`/api/swaps/${swapId}`)
+      .then(({ swap: { swapId: _id, makersPublishedAt: publishedAt, swapperCount: _count, ...rest }, canEdit, canDelete }) => {
         if (stale) return;
         setForm(rest);
         setSavedTitle(rest.title);
         setPublished(!!publishedAt);
         setCanEdit(canEdit);
+        setCanDelete(canDelete);
       })
       .catch((e) => !stale && setError(e.message))
       .finally(() => !stale && setLoading(false));
@@ -124,12 +127,12 @@ export default function SwapFormPage() {
           {swapId ? 'Save changes' : 'Create swap'}
         </button>
       </form>
-      {swapId && !deleting && (
+      {swapId && canDelete && !deleting && (
         <button type="button" className="danger" onClick={() => setDeleting(true)}>
           Delete swap…
         </button>
       )}
-      {swapId && deleting && (
+      {swapId && canDelete && deleting && (
         <div className="stack" role="group" aria-label="Delete swap">
           <p>
             <strong>This can't be undone.</strong> Everyone who signed up, every pairing and all tracking for this swap will be

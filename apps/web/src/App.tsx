@@ -112,10 +112,9 @@ export default function App() {
           <Route
             path="/manage/swaps/:swapId/edit"
             element={
+              // Not gated on swap_manager: super helpers may edit too. The page checks canEdit.
               <RequireAuth>
-                <RequireRole role="swap_manager">
-                  <SwapFormPage />
-                </RequireRole>
+                <SwapFormPage />
               </RequireAuth>
             }
           />

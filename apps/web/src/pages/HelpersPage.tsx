@@ -5,15 +5,16 @@ import { InstagramLink } from '../swaps/manage';
 import { formatTimestamp } from '../swaps/swaps';
 
 type NamedPod = { podId: string; name: string };
-type Helper = { userId: string; name: string; email: string; pods: NamedPod[]; addedAt: string };
-type Invite = { inviteId: string; email: string; pods: NamedPod[]; createdAt: string; expiresAt: string; status: 'pending' | 'expired' };
+type Helper = { userId: string; name: string; email: string; super: boolean; pods: NamedPod[]; addedAt: string };
+type Invite = { inviteId: string; email: string; super: boolean; pods: NamedPod[]; createdAt: string; expiresAt: string; status: 'pending' | 'expired' };
 type Data = { helpers: Helper[]; invites: Invite[]; pods: NamedPod[] };
 type Candidate = { userId: string; name: string; email: string; instagramHandle: string | null };
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const podNames = (pods: NamedPod[]) => (pods.length ? pods.map((p) => p.name).join(', ') : 'No pods');
+const SUPER_TEXT = 'Super helpers can do everything you can, except delete the swap.';
 
-/** The swap's helpers: who they are, their pods, invitations waiting, and "Add helper". Managers only. */
+/** The swap's helpers: who they are, their pods, invitations waiting, and "Add helper". Managers and super helpers. */
 export default function HelpersPage() {
   const { swapId = '' } = useParams();
   const [data, setData] = useState<Data | null>(null);
@@ -53,6 +54,13 @@ export default function HelpersPage() {
       return `${h.name} is no longer a helper.`;
     });
 
+  const promote = (h: Helper) =>
+    window.confirm(`Make ${h.name} a super helper? ${SUPER_TEXT}`) &&
+    run(async () => {
+      await api(`/api/swaps/${swapId}/helpers/${h.userId}`, { method: 'PUT', body: { super: true } });
+      return `${h.name} is now a super helper.`;
+    });
+
   const revoke = (i: Invite) =>
     run(async () => {
       await api(`/api/swaps/${swapId}/helper-invites/${i.inviteId}`, { method: 'DELETE' });
@@ -68,6 +76,9 @@ export default function HelpersPage() {
       <p className="muted">
         Helpers look after one or more pods. They can see everyone in their pods (but not skill levels), see their pairings and
         shipping, and send them reminders. They can't pair people, change pairings or change pods.
+      </p>
+      <p className="muted">
+        {SUPER_TEXT} They see everyone and every skill level, pair people, send the partner emails and add other helpers.
       </p>
       {notice && <p className="notice">{notice}</p>}
       {error && (
@@ -110,24 +121,44 @@ export default function HelpersPage() {
                     <PodPicker
                       pods={data.pods}
                       initial={h.pods.map((p) => p.podId)}
-                      label="Save pods"
+                      label={h.super ? 'Make regular helper' : 'Save pods'}
                       busy={busy}
                       onCancel={() => setEditing(null)}
                       onSave={(podIds) =>
                         run(async () => {
-                          await api(`/api/swaps/${swapId}/helpers/${h.userId}`, { method: 'PUT', body: { podIds } });
+                          await api(`/api/swaps/${swapId}/helpers/${h.userId}`, {
+                            method: 'PUT',
+                            body: h.super ? { super: false, podIds } : { podIds },
+                          });
                           setEditing(null);
-                          return `Updated ${h.name}'s pods.`;
+                          return h.super ? `${h.name} is now a regular helper.` : `Updated ${h.name}'s pods.`;
                         })
                       }
                     />
                   ) : (
                     <>
-                      <div>Pods: {podNames(h.pods)}</div>
+                      {h.super ? (
+                        <div>
+                          <span className="badge">Super helper</span> Helps run the whole swap
+                        </div>
+                      ) : (
+                        <div>Pods: {podNames(h.pods)}</div>
+                      )}
                       <p className="toolbar">
-                        <button className="secondary" disabled={busy} onClick={() => setEditing(h.userId)}>
-                          Change pods
-                        </button>
+                        {h.super ? (
+                          <button className="secondary" disabled={busy} onClick={() => setEditing(h.userId)}>
+                            Make regular helper
+                          </button>
+                        ) : (
+                          <>
+                            <button className="secondary" disabled={busy} onClick={() => setEditing(h.userId)}>
+                              Change pods
+                            </button>
+                            <button className="secondary" disabled={busy} onClick={() => promote(h)}>
+                              Make super helper
+                            </button>
+                          </>
+                        )}
                         <button className="secondary danger" disabled={busy} onClick={() => remove(h)}>
                           Remove helper
                         </button>
@@ -149,7 +180,7 @@ export default function HelpersPage() {
                     <div className="picker-result">
                       <div>
                         <strong>{i.email}</strong>
-                        <div className="small">Pods: {podNames(i.pods)}</div>
+                        <div className="small">{i.super ? 'Super helper' : `Pods: ${podNames(i.pods)}`}</div>
                         <div className="muted small">
                           {i.status === 'expired' ? (
                             <span className="badge">Expired</span>
@@ -240,6 +271,7 @@ function AddHelper({
   const [person, setPerson] = useState<Candidate | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [asSuper, setAsSuper] = useState(false);
   const typed = query.trim();
   const isEmail = EMAIL_RE.test(typed);
 
@@ -265,7 +297,8 @@ function AddHelper({
     setBusy(true);
     setError('');
     try {
-      const body = person ? { userId: person.userId, podIds } : { email: typed, podIds };
+      const role = asSuper ? { super: true } : { podIds };
+      const body = person ? { userId: person.userId, ...role } : { email: typed, ...role };
       const r = await api<{ invite: { email: string }; emailed: boolean }>(`/api/swaps/${swapId}/helper-invites`, {
         method: 'POST',
         body,
@@ -273,7 +306,7 @@ function AddHelper({
       const who = person ? person.name : r.invite.email;
       onSent(
         r.emailed
-          ? `Sent an invitation to ${who}. They'll become a helper when they accept.`
+          ? `Sent an invitation to ${who}. They'll become a ${asSuper ? 'super helper' : 'helper'} when they accept.`
           : `Saved the invitation for ${who}, but the email could not be sent. Please try again.`,
       );
     } catch (e) {
@@ -343,7 +376,29 @@ function AddHelper({
           {error}
         </p>
       )}
-      {ready ? (
+      {ready && (
+        <div className="stack">
+          <label className="checkbox">
+            <input type="checkbox" checked={asSuper} onChange={(e) => setAsSuper(e.target.checked)} />
+            Super helper: help run the whole swap
+          </label>
+          {asSuper && (
+            <p className="small muted">
+              {SUPER_TEXT} If they've also joined the swap, they'll be able to see who is making for them.
+            </p>
+          )}
+        </div>
+      )}
+      {ready && asSuper ? (
+        <p className="toolbar">
+          <button type="button" disabled={busy} onClick={() => send([])}>
+            Send invitation
+          </button>
+          <button type="button" className="secondary" onClick={onCancel}>
+            Cancel
+          </button>
+        </p>
+      ) : ready ? (
         <PodPicker pods={pods} initial={[]} label="Send invitation" busy={busy} onSave={send} onCancel={onCancel} />
       ) : (
         <p>

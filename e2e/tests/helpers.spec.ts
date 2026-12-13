@@ -124,3 +124,45 @@ test('a manager adds a helper, who accepts and looks after their pod', async ({ 
   await expect(page.getByRole('link', { name: 'Manage my pods' })).toHaveCount(0);
   await context.close();
 });
+
+test('a manager adds a super helper, who can run the swap but not delete it', async ({ browser }) => {
+  const email = uniqueEmail('superhelper');
+  const before = await listEmailIds(email);
+
+  await admin.goto(`/manage/swaps/${swapId}/helpers`);
+  await admin.getByRole('button', { name: 'Add helper' }).click();
+  await admin.getByLabel(/Type a name from this swap/).fill(email);
+  await admin.getByLabel(/Super helper: help run the whole swap/).check();
+  await expect(admin.getByLabel('Helped pod')).toHaveCount(0);
+  await admin.getByRole('button', { name: 'Send invitation' }).click();
+  await expect(admin.getByText(`Sent an invitation to ${email}. They'll become a super helper`)).toBeVisible();
+  await expect(admin.getByRole('region', { name: 'Invitations' }).getByRole('listitem', { name: email }).getByText('Super helper')).toBeVisible();
+
+  const mail = await waitForEmail(email, /would you help run this swap/, { excludeIds: before });
+  const path = /\/helper-invite\/[\w-]+/.exec(mail.text)![0];
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await signIn(page, email);
+  await page.goto(path);
+  await expect(page.getByRole('heading', { name: 'Be a super helper' })).toBeVisible();
+  await page.getByRole('button', { name: "Yes, I'll help" }).click();
+  await expect(page.getByText(`You're a super helper for ${title}.`)).toBeVisible();
+
+  // The swap page has the manager's buttons, and editing works, but there's no delete.
+  await page.getByRole('link', { name: 'Go to the swap' }).click();
+  await expect(page.getByRole('link', { name: 'Manage my pods' })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Edit this swap' }).click();
+  await expect(page.getByRole('button', { name: 'Save changes' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Delete swap…' })).toHaveCount(0);
+
+  // The manager sees the badge and can make them a regular helper with a pod.
+  await admin.reload();
+  const row = admin.getByRole('region', { name: 'Helpers' }).getByRole('listitem', { name: email });
+  await expect(row.getByText('Super helper')).toBeVisible();
+  await row.getByRole('button', { name: 'Make regular helper' }).click();
+  await row.getByLabel('Helped pod').check();
+  await row.getByRole('button', { name: 'Make regular helper' }).click();
+  await expect(admin.getByText(/is now a regular helper/)).toBeVisible();
+  await expect(row.getByText('Pods: Helped pod')).toBeVisible();
+  await context.close();
+});
