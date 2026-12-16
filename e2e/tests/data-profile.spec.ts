@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { adminUser, checkInstagram, createSwap, getJson, newUser, postLink, runId, US_ADDRESS, uniqueHandle, type User } from '../helpers/api';
-import { nameFields } from '../helpers/signup';
+import { nameFields, SIGNUP_EXTRAS } from '../helpers/signup';
 
 // What's saved per person (UserProfiles and InstagramChecks): the profile shared by every swap,
 // and the Instagram check rate limits. The sign-up page is in swap-signup.spec.ts.
@@ -24,7 +24,14 @@ test.afterAll(async () => {
 
 test("a new person has an empty profile; a passing check saves the post's owner and the tidied link", async () => {
   const user = await newUser('profile-new');
-  expect(await profile(user)).toEqual({ email: user.email, address: null, instagram: null });
+  expect(await profile(user)).toEqual({
+    email: user.email,
+    address: null,
+    phone: null,
+    favoriteTreat: null,
+    shipsInternationally: null,
+    instagram: null,
+  });
 
   const handle = uniqueHandle('jo');
   const input = `instagram.com/${handle}/p/${handle}?igsh=abc123`;
@@ -73,7 +80,7 @@ test('each result is saved: a failed check clears the handle but keeps the addre
   const user = await newUser('profile-results');
   const swapId = await createSwap(admin.api, `Profile results ${run}`);
   await checkInstagram(user.api);
-  expect((await user.api.put(`/api/swaps/${swapId}/membership`, { data: { address: US_ADDRESS } })).status()).toBe(200);
+  expect((await user.api.put(`/api/swaps/${swapId}/membership`, { data: { address: US_ADDRESS, ...SIGNUP_EXTRAS } })).status()).toBe(200);
 
   // A post Instagram won't show us asks for the name, and changes nothing until it's sent.
   await wait(MIN_GAP_MS);
@@ -112,20 +119,23 @@ test('one profile is shared by every swap: it prefills the next sign-up, and cha
   const second = await createSwap(admin.api, `Profile second ${run}`);
   const handle = await checkInstagram(user.api, uniqueHandle('shared'));
   const home = { ...US_ADDRESS, ...nameFields(`Shared ${run}`), line2: 'Unit 1' };
-  expect((await user.api.put(`/api/swaps/${first}/membership`, { data: { address: home } })).status()).toBe(200);
+  expect((await user.api.put(`/api/swaps/${first}/membership`, { data: { address: home, ...SIGNUP_EXTRAS } })).status()).toBe(200);
 
   // The sign-up page for the next swap gets everything back, and joining needs no new check.
   const saved = await profile(user);
   expect(saved).toEqual({
     email: user.email,
     address: home,
+    phone: { country: 'US', number: '(201) 555-0123' },
+    favoriteTreat: 'Fudge',
+    shipsInternationally: true,
     instagram: { handle, postUrl: `https://www.instagram.com/p/${handle}/`, result: 'public', checkedAt: expect.any(String), current: true },
   });
-  expect((await user.api.put(`/api/swaps/${second}/membership`, { data: { address: saved.address } })).status()).toBe(200);
+  expect((await user.api.put(`/api/swaps/${second}/membership`, { data: { address: saved.address, ...SIGNUP_EXTRAS } })).status()).toBe(200);
 
   // A new address given when joining (or re-joining) one swap is what every swap's manager sees.
   const moved = { ...nameFields(`Moved ${run}`), line1: '2 Rue Neuve', line2: '', city: 'Paris', region: '', postalCode: '75001', country: 'FR' };
-  expect((await user.api.put(`/api/swaps/${second}/membership`, { data: { address: moved } })).status()).toBe(200);
+  expect((await user.api.put(`/api/swaps/${second}/membership`, { data: { address: moved, ...SIGNUP_EXTRAS } })).status()).toBe(200);
   for (const swapId of [first, second]) {
     const { member } = await getJson(admin.api, `/api/swaps/${swapId}/members/${user.userId}`);
     expect(member.address, swapId).toEqual(moved);
@@ -155,4 +165,42 @@ test('at most 15 checks an hour, passing or not', async () => {
   const other = await newUser('profile-hourly-other');
   expect((await check(other, postLink(uniqueHandle()))).status()).toBe(200);
   await Promise.all([user.api.dispose(), other.api.dispose()]);
+});
+
+test('joining needs a phone number, a favorite treat and an answer about shipping internationally', async () => {
+  const user = await newUser('profile-extras');
+  const swapId = await createSwap(admin.api, `Profile extras ${run}`);
+  await checkInstagram(user.api);
+  const join = (extra: object) =>
+    user.api.put(`/api/swaps/${swapId}/membership`, { data: { address: US_ADDRESS, ...SIGNUP_EXTRAS, ...extra } });
+  const refused: [object, RegExp][] = [
+    [{ phone: undefined }, /enter your phone number/],
+    [{ phone: { country: 'US', number: '' } }, /enter your phone number/],
+    [{ phone: { country: 'US', number: '555-0123' } }, /check your phone number/],
+    [{ phone: { country: 'US', number: '07400 123456' } }, /check your phone number/],
+    [{ phone: '2015550123' }, /enter your phone number/],
+    [{ favoriteTreat: '   ' }, /favorite sweet treat/],
+    [{ favoriteTreat: 'x'.repeat(101) }, /under 100/],
+    [{ shipsInternationally: undefined }, /ship internationally/],
+    [{ shipsInternationally: 'yes' }, /ship internationally/],
+  ];
+  for (const [extra, message] of refused) {
+    const res = await join(extra);
+    expect(res.status(), JSON.stringify(extra)).toBe(400);
+    expect((await res.json()).error).toMatch(message);
+  }
+  expect((await getJson(admin.api, `/api/swaps/${swapId}/members`)).total).toBe(0);
+
+  // A UK mobile with +44 works with a US address, and its own country is what's saved.
+  const ok = await join({ phone: { country: 'US', number: '+44 7400 123456' }, favoriteTreat: '  Lemon   drizzle ', shipsInternationally: false });
+  expect(ok.status()).toBe(200);
+  const saved = await profile(user);
+  expect([saved.phone, saved.favoriteTreat, saved.shipsInternationally]).toEqual([
+    { country: 'GB', number: '07400 123456' },
+    'Lemon drizzle',
+    false,
+  ]);
+  const { member } = await getJson(admin.api, `/api/swaps/${swapId}/members/${user.userId}`);
+  expect([member.phone, member.favoriteTreat, member.shipsInternationally]).toEqual(['+44 7400 123456', 'Lemon drizzle', false]);
+  await user.api.dispose();
 });

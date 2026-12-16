@@ -222,6 +222,8 @@ export async function makeRoutes(app: FastifyInstance) {
             name: personName(users.get(a.RecipientId)!, p),
             instagramHandle: p?.InstagramHandle ?? null,
             address: p?.Country ? addressView(p) : null,
+            // For a treat in the package. The phone and shipping answer stay with managers and helpers.
+            favoriteTreat: p?.FavoriteTreat ?? null,
           },
           confirmedAt: toIso(a.ConfirmedAt),
           shipped: shipment(a),

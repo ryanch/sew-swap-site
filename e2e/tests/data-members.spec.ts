@@ -14,7 +14,7 @@ import {
   type Address,
   type User,
 } from '../helpers/api';
-import { nameFields, uniqueHandle } from '../helpers/signup';
+import { nameFields, uniqueHandle, SIGNUP_EXTRAS } from '../helpers/signup';
 
 // GET /api/swaps/:swapId/members: every filter, filters together, and keyset pagination, on a small
 // swap where the right answer for each is known. Also GET …/members/:userId.
@@ -60,10 +60,10 @@ test.beforeAll(async () => {
   swapId = await createSwap(admin.api, `Members ${run}`);
   for (const [key, address, skill] of PEOPLE) {
     if (key === 'foxtrot') {
-      // Foxtrot's Instagram couldn't be confirmed, so they ticked the box.
+      // Foxtrot's Instagram couldn't be confirmed, so they ticked the box. They won't ship abroad.
       const user = await newUser(`mem${key}`);
       const handle = await checkInstagram(user.api, uniqueHandle('unknownfox'));
-      const res = await user.api.put(`/api/swaps/${swapId}/membership`, { data: { address, instagramPublicConfirmed: true } });
+      const res = await user.api.put(`/api/swaps/${swapId}/membership`, { data: { address, instagramPublicConfirmed: true, ...SIGNUP_EXTRAS, shipsInternationally: false } });
       expect(res.status()).toBe(200);
       p[key] = { ...user, handle, name: address.name };
     } else {
@@ -130,6 +130,15 @@ test('filter by country and region, ignoring case', async () => {
   expect(await who('region=on')).toEqual(['charlie']);
   // A blank region is no filter.
   expect(await who('region=%20')).toHaveLength(6);
+});
+
+test('filter by whether they will ship internationally', async () => {
+  expect(await who('ships=yes')).toEqual(['alpha', 'bravo', 'charlie', 'delta', 'echo']);
+  expect(await who('ships=no')).toEqual(['foxtrot']);
+  // Everyone here answered; only people who joined before we asked are "unknown".
+  expect(await who('ships=unknown')).toEqual([]);
+  expect(await who('ships=no&country=US')).toEqual(['foxtrot']);
+  expect((await query('ships=maybe')).status()).toBe(400);
 });
 
 test('filter by skill level, or not rated yet', async () => {
@@ -213,6 +222,9 @@ test('one person, with their address, pod and pairings', async () => {
     country: 'CA',
     region: 'ON',
     city: 'Ottawa',
+    phone: '+1 201 555 0123',
+    favoriteTreat: 'Fudge',
+    shipsInternationally: true,
     makingFor: [{ userId: p.alpha.userId, name: 'Alpha Person', instagramHandle: p.alpha.handle, confirmed: false, shipped: null }],
     madeBy: [{ userId: p.bravo.userId, name: 'Bravo Person', instagramHandle: p.bravo.handle, confirmed: false, shipped: null }],
     lastRemindedAt: null,

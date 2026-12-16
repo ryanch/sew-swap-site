@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
-import { CA_PROVINCES, COUNTRIES, EMPTY_ADDRESS, US_STATES, type Address } from '../swaps/address';
+import { CA_PROVINCES, COUNTRIES, EMPTY_ADDRESS, PHONE_COUNTRIES, US_STATES, type Address } from '../swaps/address';
 import { instagramUrl, type SignUpStatus, type Swap } from '../swaps/swaps';
 
 type IgResult = 'public' | 'private' | 'not_found' | 'exists' | 'unknown' | 'needs_handle';
@@ -10,6 +10,9 @@ type Check = { input: string; handle: string | null; result: IgResult; typed: bo
 type Profile = {
   email: string;
   address: Address | null;
+  phone: { country: string; number: string } | null;
+  favoriteTreat: string | null;
+  shipsInternationally: boolean | null;
   instagram: { handle: string; postUrl: string | null; result: IgResult; current: boolean } | null;
 };
 type SwapData = { swap: Swap; signUpStatus: SignUpStatus; membership: { joinedAt: string } | null };
@@ -28,7 +31,8 @@ function useCountdown(until: number) {
 }
 
 /**
- * Signing up for a swap: the account email, a mailing address, and an Instagram account
+ * Signing up for a swap: the account email, a mailing address, a phone number, a favorite sweet treat,
+ * whether they'll ship internationally, and an Instagram account
  * that the server has checked is real and (ideally) public. The server re-checks all of it.
  */
 export default function SwapJoinPage() {
@@ -37,6 +41,11 @@ export default function SwapJoinPage() {
   const [data, setData] = useState<SwapData | null>(null);
   const [email, setEmail] = useState('');
   const [address, setAddress] = useState<Address>(EMPTY_ADDRESS);
+  // The phone's country follows the address country until the person picks one themselves.
+  const [phoneCountry, setPhoneCountry] = useState<string | null>(null);
+  const [phoneNumber, setPhoneNumber] = useState('');
+  const [favoriteTreat, setFavoriteTreat] = useState('');
+  const [shipsInternationally, setShipsInternationally] = useState<boolean | null>(null);
   const [igInput, setIgInput] = useState('');
   const [handleInput, setHandleInput] = useState('');
   const [askHandle, setAskHandle] = useState(false);
@@ -60,6 +69,12 @@ export default function SwapJoinPage() {
         setData(swapData);
         setEmail(profile.email);
         if (profile.address) setAddress(profile.address);
+        if (profile.phone) {
+          setPhoneCountry(profile.phone.country || null);
+          setPhoneNumber(profile.phone.number);
+        }
+        if (profile.favoriteTreat) setFavoriteTreat(profile.favoriteTreat);
+        if (profile.shipsInternationally !== null) setShipsInternationally(profile.shipsInternationally);
         if (profile.instagram) {
           const { handle, postUrl, result, current } = profile.instagram;
           // Profiles from before post links have only a name, so they need a new check with a link.
@@ -89,6 +104,7 @@ export default function SwapJoinPage() {
   // A result only counts for the link (and typed name) it was about; changing either needs a new check.
   const current =
     check && check.input === igInput.trim() && (!check.typed || check.handle === handleInput.trim()) ? check : null;
+  const shownPhoneCountry = phoneCountry ?? address.country;
   const igOk = !!current && PASSING.includes(current.result) && (current.result === 'public' || confirmPublic);
 
   async function checkInstagram() {
@@ -122,12 +138,22 @@ export default function SwapJoinPage() {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (shipsInternationally === null) {
+      setError("Please tell us whether you're willing to ship internationally.");
+      return;
+    }
     setBusy(true);
     setError('');
     try {
       await api(`/api/swaps/${swapId}/membership`, {
         method: 'PUT',
-        body: { address, instagramPublicConfirmed: current?.result !== 'public' ? confirmPublic : undefined },
+        body: {
+          address,
+          phone: { country: shownPhoneCountry, number: phoneNumber },
+          favoriteTreat,
+          shipsInternationally,
+          instagramPublicConfirmed: current?.result !== 'public' ? confirmPublic : undefined,
+        },
       });
       navigate(`/swaps/${swapId}`);
     } catch (err) {
@@ -251,6 +277,81 @@ export default function SwapJoinPage() {
         </fieldset>
 
         <fieldset className="stack">
+          <legend>Contact and preferences</legend>
+          <div>
+            <label htmlFor="phoneNumber">Phone number</label>
+            <p className="muted small" id="phone-hint">
+              Include your area code. We'll only use it if there's a problem with your package.
+            </p>
+            <div className="phone-row">
+              <select
+                id="phoneCountry"
+                aria-label="Calling code for your phone"
+                value={shownPhoneCountry}
+                onChange={(e) => setPhoneCountry(e.target.value)}
+              >
+                {PHONE_COUNTRIES.map(([code, label]) => (
+                  <option key={code} value={code}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+              <input
+                id="phoneNumber"
+                type="tel"
+                required
+                maxLength={40}
+                autoComplete="tel"
+                inputMode="tel"
+                aria-describedby="phone-hint"
+                value={phoneNumber}
+                onChange={(e) => setPhoneNumber(e.target.value)}
+              />
+            </div>
+          </div>
+          <div>
+            <label htmlFor="favoriteTreat">Favorite sweet treat</label>
+            <p className="muted small" id="treat-hint">
+              Your maker may tuck one into your package!
+            </p>
+            <input
+              id="favoriteTreat"
+              required
+              maxLength={100}
+              aria-describedby="treat-hint"
+              placeholder="Chocolate, caramels, gummy bears…"
+              value={favoriteTreat}
+              onChange={(e) => setFavoriteTreat(e.target.value)}
+            />
+          </div>
+          <fieldset className="plain">
+            <legend className="label">Are you willing to ship internationally?</legend>
+            <p className="muted small">If yes, you might make for someone in another country.</p>
+            <div className="choices">
+              <label className="choice">
+                <input
+                  type="radio"
+                  name="shipsInternationally"
+                  required
+                  checked={shipsInternationally === true}
+                  onChange={() => setShipsInternationally(true)}
+                />
+                Yes
+              </label>
+              <label className="choice">
+                <input
+                  type="radio"
+                  name="shipsInternationally"
+                  checked={shipsInternationally === false}
+                  onChange={() => setShipsInternationally(false)}
+                />
+                No
+              </label>
+            </div>
+          </fieldset>
+        </fieldset>
+
+        <fieldset className="stack">
           <legend>Instagram</legend>
           <p className="muted small">
             Your swap partner will look at your Instagram for ideas about what you'd like, so it needs to be a public
@@ -335,7 +436,8 @@ export default function SwapJoinPage() {
         </button>
         {!igOk && <p className="muted small">Check your Instagram above to finish signing up.</p>}
         <p className="muted small">
-          We share your name and address with your maker partner. See our{' '}
+          We share your name, address and favorite sweet treat with your maker partner. Your phone number is only
+          seen by the swap's organizers. See our{' '}
           <a href="/privacy" target="_blank" rel="noopener">
             Privacy Policy
           </a>

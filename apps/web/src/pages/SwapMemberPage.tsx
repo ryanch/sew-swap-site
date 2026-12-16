@@ -96,6 +96,17 @@ export default function SwapMemberPage() {
               <MailingAddress address={member.address} />
             </section>
           )}
+          <section>
+            <h2>Contact and preferences</h2>
+            <dl className="details">
+              <dt>Phone</dt>
+              <dd>{member.phone ? <a href={`tel:${member.phone.replace(/\s+/g, '')}`}>{member.phone}</a> : 'Not given'}</dd>
+              <dt>Favorite sweet treat</dt>
+              <dd>{member.favoriteTreat ?? 'Not given'}</dd>
+              <dt>Willing to ship internationally</dt>
+              <dd>{member.shipsInternationally === null ? 'Not answered' : member.shipsInternationally ? 'Yes' : 'No'}</dd>
+            </dl>
+          </section>
 
           <section className="stack">
             <h2>Making for</h2>

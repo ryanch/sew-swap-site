@@ -8,7 +8,7 @@ import { CARRIERS, formatDate, formatTimestamp, guessCarrier, instagramUrl, type
 
 export type Make = {
   swap: { swapId: string; title: string; shipBy: string };
-  recipient: { userId: string; name: string; instagramHandle: string | null; address: Address | null };
+  recipient: { userId: string; name: string; instagramHandle: string | null; address: Address | null; favoriteTreat: string | null };
   confirmedAt: string | null;
   shipped: Shipment | null;
 };
@@ -138,6 +138,11 @@ function MakeCard({ make, onConfirmed }: { make: Make; onConfirmed: () => void }
           <strong>Mail it to:</strong>
           <MailingAddress address={recipient.address} />
         </div>
+      )}
+      {recipient.favoriteTreat && (
+        <p>
+          Favorite sweet treat: <strong>{recipient.favoriteTreat}</strong>
+        </p>
       )}
       <p>
         Ship by: <strong>{formatDate(swap.shipBy)}</strong>

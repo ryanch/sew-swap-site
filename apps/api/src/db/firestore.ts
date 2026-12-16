@@ -15,7 +15,7 @@ export const col = {
   users: db.collection('users'), //                  {UserId}: Email, DisplayName, GoogleSub, Roles[], RoleGrants{role: {GrantedBy, GrantedAt}}, timestamps
   userEmails: db.collection('userEmails'), //        {Email}: UserId (keeps emails unique)
   userGoogleSubs: db.collection('userGoogleSubs'), // {GoogleSub}: UserId (keeps Google ids unique)
-  userProfiles: db.collection('userProfiles'), //    {UserId}: address and Instagram columns
+  userProfiles: db.collection('userProfiles'), //    {UserId}: address, Instagram, Phone, PhoneCountry, FavoriteTreat, ShipsInternationally
   instagramChecks: db.collection('instagramChecks'), // {CheckId}: UserId, CheckedAt, ExpiresAt, Input (post link), Handle, Result, Strategy
   sessions: db.collection('sessions'), //            {SessionIdHash}: UserId, CreatedAt, ExpiresAt, ...
   loginTokens: db.collection('loginTokens'), //      {TokenId}: Email, LinkTokenHash, CodeHash, Attempts, ExpiresAt, ConsumedAt, CreatedAt

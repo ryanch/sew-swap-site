@@ -8,11 +8,14 @@ import { config } from '../config';
 import { col, db, getMany, inTransaction, memberId, now, Problem, rows, todayUtc, toIso } from '../db/firestore';
 import type { ProfileDoc } from '../db/people';
 import { validateAddress } from '../profile/address';
+import { validatePhone } from '../profile/phone';
 import { toShipment, type Shipment } from '../shipping/tracking';
 import { bySignUpOpens, canDelete, canManage, getSwap, isSuper, swapParamsSchema, toSwap, type SwapDoc } from '../swaps/access';
-import { addressColumns } from './profile';
+import { addressColumns, extraColumns, validateExtras } from './profile';
 
-type JoinBody = { address?: unknown; instagramPublicConfirmed?: boolean } | undefined;
+type JoinBody =
+  | { address?: unknown; phone?: unknown; favoriteTreat?: unknown; shipsInternationally?: unknown; instagramPublicConfirmed?: boolean }
+  | undefined;
 
 type SwapBody = {
   title: string;
@@ -162,7 +165,8 @@ export async function swapRoutes(app: FastifyInstance) {
 
   // Joining and leaving act on the caller's own `participant` doc. Any signed-in user may join,
   // including the swap's managers: member docs are keyed by swap, user and role.
-  // Joining needs a mailing address (saved to the profile) and a recent passing Instagram check
+  // Joining needs a mailing address, a phone number, a favorite sweet treat and whether they'll ship
+  // internationally (all saved to the profile), and a recent passing Instagram check
   // from POST /api/me/instagram/check. If that check couldn't confirm the account is public, the
   // person must say it is (`instagramPublicConfirmed`), and managers see it flagged.
   // The body is checked in the handler so a closed swap answers 403 whatever was sent.
@@ -184,6 +188,10 @@ export async function swapRoutes(app: FastifyInstance) {
         }
         const checked = validateAddress(body.address);
         if ('error' in checked) throw new Problem(checked.error);
+        const phone = validatePhone(body.phone);
+        if ('error' in phone) throw new Problem(phone.error);
+        const extras = validateExtras(body);
+        if ('error' in extras) throw new Problem(extras.error);
         const profile = profileSnap.exists ? (profileSnap.data() as ProfileDoc) : null;
         if (!profile?.InstagramStatus) throw new Problem('Please check your Instagram before joining.');
         const freshSince = Date.now() - config.instagram.checkValidDays * 24 * 60 * 60 * 1000;
@@ -195,7 +203,11 @@ export async function swapRoutes(app: FastifyInstance) {
           throw new Problem("We couldn't confirm your Instagram is public. Please tick the box to say it is.");
         }
 
-        tx.set(profileRef, { UserId: userId, ...addressColumns(checked.address), UpdatedAt: now() }, { merge: true });
+        tx.set(
+          profileRef,
+          { UserId: userId, ...addressColumns(checked.address), ...extraColumns({ ...extras, phone: phone.phone }), UpdatedAt: now() },
+          { merge: true },
+        );
         const InstagramPublicConfirmed = isPublic ? null : true;
         if (existing.exists) {
           // Joining again keeps the original join time, skill and pod.

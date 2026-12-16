@@ -1,7 +1,7 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { openSignInLink, signIn } from '../helpers/auth';
 import { listEmailIds, uniqueEmail, waitForEmail, waitForLoginEmail } from '../helpers/mailpit';
-import { nameFields, postLink, uniqueHandle, US_ADDRESS } from '../helpers/signup';
+import { nameFields, postLink, uniqueHandle, US_ADDRESS, SIGNUP_EXTRAS } from '../helpers/signup';
 
 // The helper pages: a manager adds a helper by email, the helper accepts from the email (signing
 // in on the way), finds "Manage my pods", sees their pod read-only and sends a reminder.
@@ -42,7 +42,7 @@ test.beforeAll(async ({ browser }) => {
     const page = await context.newPage();
     await signIn(page, uniqueEmail(name.toLowerCase()));
     await page.request.post('/api/me/instagram/check', { data: { input: postLink(uniqueHandle(name.toLowerCase())) } });
-    await page.request.put(`/api/swaps/${swapId}/membership`, { data: { address: { ...US_ADDRESS, ...nameFields(`${name} ${run}`) } } });
+    await page.request.put(`/api/swaps/${swapId}/membership`, { data: { address: { ...US_ADDRESS, ...nameFields(`${name} ${run}`) }, ...SIGNUP_EXTRAS } });
     ids.push((await (await page.request.get('/api/auth/me')).json()).user.userId);
     await context.close();
   }

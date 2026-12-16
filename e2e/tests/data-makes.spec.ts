@@ -115,6 +115,8 @@ test('a maker sees who they make for in every published swap, by ship date, then
       name: `Zed ${run}`,
       instagramHandle: zed.handle,
       address: { ...US_ADDRESS, ...nameFields(`Zed ${run}`), line2: 'Apt 9' },
+      // The treat, but never the phone or the shipping answer (toEqual would catch extra fields).
+      favoriteTreat: 'Fudge',
     },
     confirmedAt: null,
     shipped: null,

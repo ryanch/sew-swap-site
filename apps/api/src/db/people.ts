@@ -4,7 +4,7 @@ import { col, getMany } from './firestore';
 /** The `users/{UserId}` fields other modules read. */
 export type UserDoc = { UserId: string; Email: string; DisplayName: string | null };
 
-/** The `userProfiles/{UserId}` doc: the mailing address and Instagram from swap sign-up. */
+/** The `userProfiles/{UserId}` doc: the mailing address, Instagram, phone and preferences from swap sign-up. */
 export type ProfileDoc = {
   UserId: string;
   RecipientName: string | null;
@@ -22,6 +22,13 @@ export type ProfileDoc = {
   InstagramStrategy: string | null;
   /** The post link that passed the check, to prefill the next sign-up. */
   InstagramPostUrl?: string | null;
+  /** E.164. Managers and helpers see it; makers don't. */
+  Phone?: string | null;
+  /** The country picked beside the phone number, to prefill the form. */
+  PhoneCountry?: string | null;
+  /** Makers see this, to tuck a treat in the package. */
+  FavoriteTreat?: string | null;
+  ShipsInternationally?: boolean | null;
 };
 
 /** What to call someone: their display name, else the name on their address, else their email. */

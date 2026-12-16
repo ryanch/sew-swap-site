@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { expect, request, type APIRequestContext } from '@playwright/test';
 import { listEmailIds, uniqueEmail, waitForLoginEmail } from './mailpit';
-import { postLink, uniqueHandle, US_ADDRESS } from './signup';
+import { postLink, uniqueHandle, US_ADDRESS, SIGNUP_EXTRAS } from './signup';
 
 // Helpers for the data-*.spec.ts tests, which drive the API directly (no browser pages) so they
 // stay fast and check what the database keeps.
@@ -108,7 +108,7 @@ export async function checkInstagram(api: APIRequestContext, handle = uniqueHand
 /** Joins with `address`. Checks Instagram first unless `checked`. */
 export async function join(user: User, swapId: string, address: Address, opts: { handle?: string; checked?: boolean } = {}) {
   if (!opts.checked) await checkInstagram(user.api, opts.handle);
-  const res = await user.api.put(`/api/swaps/${swapId}/membership`, { data: { address } });
+  const res = await user.api.put(`/api/swaps/${swapId}/membership`, { data: { address, ...SIGNUP_EXTRAS } });
   expect(res.status(), `${user.email} joins ${swapId}`).toBe(200);
 }
 
