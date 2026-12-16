@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { adminUser, ALL_TICKED, assign, createSwap, day, getJson, join, newMember, runId, US_ADDRESS, type User } from '../helpers/api';
-import { nameFields } from '../helpers/signup';
+import { nameFields, SIGNUP_EXTRAS } from '../helpers/signup';
 
 // Publishing, confirming, shipping and the email log, as stored. Across three swaps so the
 // per-swap and per-person queries are tested: two published, one not.
@@ -115,8 +115,8 @@ test('a maker sees who they make for in every published swap, by ship date, then
       name: `Zed ${run}`,
       instagramHandle: zed.handle,
       address: { ...US_ADDRESS, ...nameFields(`Zed ${run}`), line2: 'Apt 9' },
-      // The treat, but never the phone or the shipping answer (toEqual would catch extra fields).
-      favoriteTreat: 'Fudge',
+      // The About-you answers, but never the phone, experience or shipping answer (toEqual would catch extra fields).
+      about: { ...SIGNUP_EXTRAS.about, pinterestUrl: null },
     },
     confirmedAt: null,
     shipped: null,

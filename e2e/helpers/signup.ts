@@ -18,9 +18,33 @@ export const US_ADDRESS = {
 /** The other required sign-up answers. Spread into every membership PUT body. */
 export const SIGNUP_EXTRAS = {
   phone: { country: 'US', number: '201 555 0123' },
-  favoriteTreat: 'Fudge',
   shipsInternationally: true,
+  experience: { otherSwaps: 'None', comfortableTechniques: true, styles: ['modern', 'scrappy'], styleOther: null },
+  about: {
+    pinterest: null,
+    fabricDesigners: 'Ruby Star Society',
+    patternDesigners: 'Lo & Behold',
+    favoriteColors: 'Pink',
+    favoriteTreat: 'Fudge',
+    allergies: 'None',
+    pets: 'None',
+    sewingMachine: null,
+    dislikes: 'Nothing',
+  },
+  volunteer: { guardian: false, angel: false },
 };
+
+/** The CSV cells after "Made by" for someone who signed up with SIGNUP_EXTRAS, in a swap without rules. */
+export const EXTRA_CSV_CELLS = [
+  'None', 'Yes', 'modern, scrappy', 'No', 'No',
+  '', 'Ruby Star Society', 'Lo & Behold', 'Pink', 'None', 'None', '', 'Nothing',
+  '',
+];
+export const EXTRA_CSV_HEADERS = [
+  'Other swaps', 'Binding, FPP and EPP', 'Style', 'Swap Guardian', 'Swap Angel',
+  'Pinterest', 'Fabric designers', 'Pattern designers', 'Favorite colors', 'Allergies', 'Pets', 'Sewing machine', "Doesn't want",
+  'Agreed to rules',
+];
 
 /** First, last and full name fields for an address. One word gets a last name of "Sew". */
 export function nameFields(full: string) {
@@ -47,7 +71,7 @@ export async function joinSwap(page: Page, swapId: string) {
   return page.request.put(`/api/swaps/${swapId}/membership`, { data: { address: US_ADDRESS, ...SIGNUP_EXTRAS } });
 }
 
-/** Fills the US address fields on the sign-up page, then the phone, treat and shipping answer. */
+/** Fills the US address fields on the sign-up page, then the phone, shipping answer and the other questions. */
 export async function fillUsAddress(page: Page) {
   await page.getByLabel('Country').selectOption('US');
   await page.getByLabel('First name').fill(US_ADDRESS.firstName);
@@ -59,11 +83,39 @@ export async function fillUsAddress(page: Page) {
   await fillContact(page);
 }
 
-/** Fills the phone number, favorite treat and "ship internationally" on the sign-up page. */
+/** A Yes/No question on the sign-up page, found by its question. */
+export const yesNo = (page: Page, question: string | RegExp, answer: 'Yes' | 'No') =>
+  page.getByRole('group', { name: question }).getByRole('radio', { name: answer });
+
+/** The labels of the "About you" questions on the sign-up page, by field. */
+export const ABOUT_LABELS = {
+  fabricDesigners: 'Who are your favorite fabric designers?',
+  patternDesigners: 'Who are your favorite pattern designers or favorite patterns?',
+  favoriteColors: 'Favorite colors?',
+  favoriteTreat: 'Favorite sweet treats?',
+  allergies: /Do you have any allergies/,
+  pets: 'Do you have pets?',
+  dislikes: /anything you don't want/,
+} as const;
+
+/** Fills the phone number and the shipping answer, then the rest of the questions. */
 export async function fillContact(page: Page, ships: 'Yes' | 'No' = 'Yes') {
   await page.getByLabel('Phone number').fill(SIGNUP_EXTRAS.phone.number);
-  await page.getByLabel('Favorite sweet treat').fill(SIGNUP_EXTRAS.favoriteTreat);
-  await page.getByRole('radio', { name: ships }).check();
+  await yesNo(page, 'Are you willing to ship internationally?', ships).check();
+  await fillAnswers(page);
+}
+
+/** Fills the experience, volunteer and "About you" sections (not the rules check). */
+export async function fillAnswers(page: Page) {
+  const x = SIGNUP_EXTRAS;
+  await page.getByLabel(/participated in other online swaps/).fill(x.experience.otherSwaps);
+  await yesNo(page, /comfortable with binding/, 'Yes').check();
+  await page.getByRole('checkbox', { name: 'Modern' }).check();
+  await yesNo(page, /Swap Guardian/, 'No').check();
+  await yesNo(page, /Swap Angel/, 'No').check();
+  for (const [key, label] of Object.entries(ABOUT_LABELS)) {
+    await page.getByLabel(label, { exact: typeof label === 'string' }).fill(x.about[key as keyof typeof ABOUT_LABELS]);
+  }
 }
 
 export const checkButton = (page: Page) => page.getByRole('button', { name: /Check my Instagram|Try again/ });

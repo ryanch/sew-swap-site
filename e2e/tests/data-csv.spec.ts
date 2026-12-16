@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { adminUser, assign, checkInstagram, createSwap, newMember, newUser, parseCsv, runId, uniqueHandle, US_ADDRESS, type User } from '../helpers/api';
-import { nameFields, SIGNUP_EXTRAS } from '../helpers/signup';
+import { EXTRA_CSV_CELLS, EXTRA_CSV_HEADERS, nameFields, SIGNUP_EXTRAS } from '../helpers/signup';
 
 // The CSV export for a small swap where every cell is known: row order (Default first, then pods by
 // name with numbers in order, then people by name) and each column's value.
@@ -60,8 +60,10 @@ test('the CSV lists Default first, then pods in number order, then people by nam
   expect(text.endsWith('\r\n')).toBe(true);
 
   const [header, ...rows] = parseCsv(text);
-  expect(header).toHaveLength(17 + 25 + 1);
+  expect(header).toHaveLength(17 + 25 + 1 + EXTRA_CSV_HEADERS.length);
   expect(header.slice(11, 15)).toEqual(['Country', 'Phone', 'Favorite sweet treat', 'Ships internationally']);
+  // The newer sign-up answers come after "Made by", so older columns stay put.
+  expect(header.slice(43)).toEqual(EXTRA_CSV_HEADERS);
   expect(rows.map((r) => [r[0], r[15]])).toEqual([
     ['amy Sew', 'Default'],
     ['Zoe Sew', 'Default'],
@@ -82,16 +84,17 @@ test('every column for each person', async () => {
   const extras = ["'+1 201 555 0123", 'Fudge', 'Yes'];
 
   expect(rows).toEqual([
-    ['amy Sew', p.amy.email, ...ig(p.amy), 'Yes', 'amy Sew', ...address, ...extras, 'Default', '', ...notYet(p.bob), ...Array(4).fill(EMPTY_MAKE).flat(), label(p.bob)],
-    ['Zoe Sew', p.zoe.email, ...ig(p.zoe), 'No', 'Zoe Sew', ...address, "'+1 201 555 0123", 'Fudge', 'No', 'Default', '', ...notYet(p.bob), ...Array(4).fill(EMPTY_MAKE).flat(), ''],
+    ['amy Sew', p.amy.email, ...ig(p.amy), 'Yes', 'amy Sew', ...address, ...extras, 'Default', '', ...notYet(p.bob), ...Array(4).fill(EMPTY_MAKE).flat(), label(p.bob), ...EXTRA_CSV_CELLS],
+    ['Zoe Sew', p.zoe.email, ...ig(p.zoe), 'No', 'Zoe Sew', ...address, "'+1 201 555 0123", 'Fudge', 'No', 'Default', '', ...notYet(p.bob), ...Array(4).fill(EMPTY_MAKE).flat(), '', ...EXTRA_CSV_CELLS],
     [
       'Bob Sew', p.bob.email, ...ig(p.bob), 'Yes', 'Bob Sew', '1 Main St', 'Unit 5', 'Springfield', 'IL', '62701', 'US', ...extras, 'Pod 2', '3',
       // Who Bob makes for, by name; and who makes for Bob, by name, separated by "; ".
       ...notYet(p.amy), ...notYet(p.cat), ...Array(3).fill(EMPTY_MAKE).flat(),
       `${label(p.amy)}; ${label(p.zoe)}`,
+      ...EXTRA_CSV_CELLS,
     ],
-    ['Cat Sew', p.cat.email, ...ig(p.cat), 'Yes', 'Cat Sew', '1 Main St', '', 'Toronto', 'ON', 'M5V 2T6', 'CA', ...extras, 'Pod 2', '', ...Array(5).fill(EMPTY_MAKE).flat(), label(p.bob)],
-    ["'=Dan Sew", p.dan.email, ...ig(p.dan), 'Yes', "'=Dan Sew", '5 Oak St, "Back"', '', 'Springfield', 'IL', '62701', 'US', ...extras, 'Pod 10', '', ...Array(5).fill(EMPTY_MAKE).flat(), ''],
+    ['Cat Sew', p.cat.email, ...ig(p.cat), 'Yes', 'Cat Sew', '1 Main St', '', 'Toronto', 'ON', 'M5V 2T6', 'CA', ...extras, 'Pod 2', '', ...Array(5).fill(EMPTY_MAKE).flat(), label(p.bob), ...EXTRA_CSV_CELLS],
+    ["'=Dan Sew", p.dan.email, ...ig(p.dan), 'Yes', "'=Dan Sew", '5 Oak St, "Back"', '', 'Springfield', 'IL', '62701', 'US', ...extras, 'Pod 10', '', ...Array(5).fill(EMPTY_MAKE).flat(), '', ...EXTRA_CSV_CELLS],
   ]);
 });
 

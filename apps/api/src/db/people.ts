@@ -29,6 +29,20 @@ export type ProfileDoc = {
   /** Makers see this, to tuck a treat in the package. */
   FavoriteTreat?: string | null;
   ShipsInternationally?: boolean | null;
+  // Experience (managers and helpers see it). See profile/about.ts.
+  OtherSwaps?: string | null;
+  ComfortableTechniques?: boolean | null;
+  Styles?: string[] | null;
+  StyleOther?: string | null;
+  // About you, for the maker. Pinterest and SewingMachine are optional.
+  Pinterest?: string | null;
+  FabricDesigners?: string | null;
+  PatternDesigners?: string | null;
+  FavoriteColors?: string | null;
+  Allergies?: string | null;
+  Pets?: string | null;
+  SewingMachine?: string | null;
+  Dislikes?: string | null;
 };
 
 /** What to call someone: their display name, else the name on their address, else their email. */

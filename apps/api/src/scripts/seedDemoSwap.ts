@@ -15,6 +15,7 @@ import { config } from '../config';
 import { col, db, memberId, now } from '../db/firestore';
 import { validateAddress, type Address } from '../profile/address';
 import { validatePhone } from '../profile/phone';
+import { aboutColumns, experienceColumns, STYLES } from '../profile/about';
 import { addressColumns, extraColumns } from '../routes/profile';
 
 type Place = Omit<Address, 'name' | 'firstName' | 'lastName' | 'line1' | 'line2'>;
@@ -89,6 +90,12 @@ const FIRST = [
   'Opal', 'Pete', 'Ruby', 'Sid', 'Tara', 'Ula', 'Vera', 'Walt', 'Yuki', 'Zoe',
 ];
 const TREATS = ['Dark chocolate', 'Salted caramels', 'Gummy bears', 'Shortbread', 'Maple fudge', 'Licorice', 'Toffee'];
+const COLORS_AND_DESIGNERS = [
+  ['Pink and red', 'Ruby Star Society'],
+  ['Teal', 'Tula Pink'],
+  ['Yellow and gray', 'Carolyn Friedlander'],
+  ['Rainbow', 'Kaffe Fassett'],
+];
 const LAST = ['Stitch', 'Baste', 'Hemming', 'Quilter', 'Bobbin', 'Thimble', 'Seamwell', 'Pinney', 'Selvage', 'Tuck'];
 
 async function main() {
@@ -111,7 +118,27 @@ async function main() {
       email: `demo${String(i + 1).padStart(2, '0')}@example.test`,
       instagram: `demo_${first}_${last}`.toLowerCase(),
       address: checked.address,
-      extras: { phone: phone.phone, favoriteTreat: TREATS[i % TREATS.length], shipsInternationally: !local || i % 3 !== 0 },
+      extras: { phone: phone.phone, shipsInternationally: !local || i % 3 !== 0 },
+      experience: {
+        otherSwaps: i % 4 === 0 ? 'None yet' : 'Mini quilt swap 2025',
+        comfortableTechniques: i % 3 !== 0,
+        styles: [STYLES[i % 5], STYLES[(i + 2) % 5]],
+        styleOther: null,
+      },
+      about: {
+        pinterest: i % 2 === 0 ? `demo_${first}`.toLowerCase() : null,
+        fabricDesigners: COLORS_AND_DESIGNERS[i % COLORS_AND_DESIGNERS.length][1],
+        patternDesigners: 'Anything by Lo & Behold Stitchery',
+        favoriteColors: COLORS_AND_DESIGNERS[i % COLORS_AND_DESIGNERS.length][0],
+        favoriteTreat: TREATS[i % TREATS.length],
+        allergies: i % 6 === 0 ? 'Cats' : 'None',
+        pets: i % 3 === 0 ? 'A dog' : 'None',
+        sewingMachine: i % 2 === 0 ? 'Janome 3160' : null,
+        dislikes: i % 4 === 0 ? 'Brown and orange' : 'Nothing',
+      },
+      // A few offer to help run the swap.
+      guardian: i % 10 === 0,
+      angel: i % 7 === 0,
       // Every fifth person shares a level, so each of 1–5 gets 10 people across all the places.
       skillLevel: (i % 5) + 1,
     };
@@ -191,6 +218,8 @@ async function main() {
           UserId: id,
           ...addressColumns(p.address),
           ...extraColumns(p.extras),
+          ...experienceColumns(p.experience),
+          ...aboutColumns(p.about),
           InstagramHandle: p.instagram,
           InstagramStatus: 'public',
           InstagramCheckedAt: at,
@@ -206,6 +235,10 @@ async function main() {
         SkillLevel: p.skillLevel,
         PodId: null,
         InstagramPublicConfirmed: null,
+        Guardian: p.guardian,
+        Angel: p.angel,
+        RulesAnswers: {},
+        AgreedToRulesAt: null,
         CreatedAt: at,
       });
     }

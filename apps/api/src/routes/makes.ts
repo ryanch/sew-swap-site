@@ -10,6 +10,7 @@ import { CARRIER_IDS, carrierLabel, normalizeTracking, toShipment, trackingUrl }
 import { getSwap, swapParamsSchema, type SwapDoc } from '../swaps/access';
 import { countMembers, DEFAULT_POD, refuse, refuseViewer } from './pods';
 import { addressView } from './profile';
+import { aboutView } from '../profile/about';
 
 // Publishing makers and confirming them. Until the manager publishes, pairings stay the manager's
 // private view (routes/pods.ts). After that, each maker sees who they make for and confirms.
@@ -222,8 +223,8 @@ export async function makeRoutes(app: FastifyInstance) {
             name: personName(users.get(a.RecipientId)!, p),
             instagramHandle: p?.InstagramHandle ?? null,
             address: p?.Country ? addressView(p) : null,
-            // For a treat in the package. The phone and shipping answer stay with managers and helpers.
-            favoriteTreat: p?.FavoriteTreat ?? null,
+            // What they'd like, for the maker. The phone, experience and shipping answer stay with managers and helpers.
+            about: aboutView(p),
           },
           confirmedAt: toIso(a.ConfirmedAt),
           shipped: shipment(a),

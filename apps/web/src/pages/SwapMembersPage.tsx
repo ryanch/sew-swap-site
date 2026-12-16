@@ -17,6 +17,8 @@ type Needs = '' | 'maker' | 'recipient' | 'confirmation' | 'shipping';
 const NEEDS: Needs[] = ['', 'maker', 'recipient', 'confirmation', 'shipping'];
 type Ships = '' | 'yes' | 'no' | 'unknown';
 const SHIPS: Ships[] = ['', 'yes', 'no', 'unknown'];
+type Volunteer = '' | 'guardian' | 'angel';
+const VOLUNTEERS: Volunteer[] = ['', 'guardian', 'angel'];
 
 type ReminderResult = {
   sent: number;
@@ -36,7 +38,8 @@ export default function SwapMembersPage() {
   const [params, setParams] = useSearchParams();
   const needs: Needs = NEEDS.find((n) => n && n === params.get('needs')) ?? '';
   const ships: Ships = SHIPS.find((s) => s && s === params.get('ships')) ?? '';
-  const setFilter = (key: 'needs' | 'ships', value: string) =>
+  const volunteer: Volunteer = VOLUNTEERS.find((v) => v && v === params.get('volunteer')) ?? '';
+  const setFilter = (key: 'needs' | 'ships' | 'volunteer', value: string) =>
     setParams(
       (p) => {
         const next = new URLSearchParams(p);
@@ -68,7 +71,7 @@ export default function SwapMembersPage() {
   const latest = useRef(0);
   const load = (after?: string) => {
     const request = ++latest.current;
-    return api<MembersPage>(membersUrl(swapId, { needs: needs || undefined, ships: ships || undefined, after, limit: pageSize }))
+    return api<MembersPage>(membersUrl(swapId, { needs: needs || undefined, ships: ships || undefined, volunteer: volunteer || undefined, after, limit: pageSize }))
       .then((r) => {
         if (request !== latest.current) return;
         setMembers((prev) => (after ? [...prev, ...r.members] : r.members));
@@ -82,7 +85,7 @@ export default function SwapMembersPage() {
   useEffect(() => {
     setSelected(new Set());
     load();
-  }, [swapId, needs, ships]);
+  }, [swapId, needs, ships, volunteer]);
 
   useEffect(() => {
     api<{ swap: Swap }>(`/api/swaps/${swapId}`)
@@ -205,6 +208,14 @@ export default function SwapMembersPage() {
           <option value="unknown">Not answered</option>
         </select>
       </div>
+      <div>
+        <label htmlFor="volunteer">Volunteers</label>
+        <select id="volunteer" value={volunteer} onChange={(e) => setFilter('volunteer', e.target.value)}>
+          <option value="">Anyone</option>
+          <option value="guardian">Wants to be a Swap Guardian</option>
+          <option value="angel">Wants to be a Swap Angel</option>
+        </select>
+      </div>
       {error && (
         <p className="error" role="alert">
           {error}
@@ -212,7 +223,7 @@ export default function SwapMembersPage() {
       )}
       {reminderNotice && <p className="notice">{reminderNotice}</p>}
       {total !== null &&
-        (needs || ships ? (
+        (needs || ships || volunteer ? (
           <p>{total === 1 ? '1 person.' : `${total} people.`}</p>
         ) : (
           <p>{total === 1 ? '1 person has joined.' : `${total} people have joined.`}</p>

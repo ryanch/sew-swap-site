@@ -1,8 +1,8 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { CA_PROVINCES, COUNTRIES, EMPTY_ADDRESS, PHONE_COUNTRIES, US_STATES, type Address } from '../swaps/address';
-import { instagramUrl, type SignUpStatus, type Swap } from '../swaps/swaps';
+import { instagramUrl, STYLES, type About, type Experience, type RulesQuestion, type SignUpStatus, type Style, type Swap } from '../swaps/swaps';
 
 type IgResult = 'public' | 'private' | 'not_found' | 'exists' | 'unknown' | 'needs_handle';
 /** A check of a post link. `typed` is true when the person also typed their name because Instagram wouldn't show us the post. */
@@ -11,13 +11,53 @@ type Profile = {
   email: string;
   address: Address | null;
   phone: { country: string; number: string } | null;
-  favoriteTreat: string | null;
   shipsInternationally: boolean | null;
+  experience: Experience | null;
+  about: About | null;
   instagram: { handle: string; postUrl: string | null; result: IgResult; current: boolean } | null;
 };
 type SwapData = { swap: Swap; signUpStatus: SignUpStatus; membership: { joinedAt: string } | null };
 
 const PASSING: IgResult[] = ['public', 'exists', 'unknown'];
+
+/** The experience answers while being filled in: the yes/no starts unanswered. */
+type ExperienceForm = Omit<Experience, 'comfortableTechniques' | 'styleOther'> & { comfortableTechniques: boolean | null; styleOther: string };
+const EMPTY_EXPERIENCE: ExperienceForm = { otherSwaps: '', comfortableTechniques: null, styles: [], styleOther: '' };
+type AboutForm = { [K in keyof About]: string };
+const EMPTY_ABOUT: AboutForm = {
+  pinterest: '',
+  fabricDesigners: '',
+  patternDesigners: '',
+  favoriteColors: '',
+  favoriteTreat: '',
+  allergies: '',
+  pets: '',
+  sewingMachine: '',
+  dislikes: '',
+};
+
+/** The "About you, for your partner" questions, in order. */
+const ABOUT_FIELDS: { key: keyof About; label: string; hint?: string; optional?: boolean; placeholder?: string; max?: number }[] = [
+  { key: 'pinterest', label: "Are you on Pinterest? If so, what's your username or board link?", optional: true },
+  { key: 'fabricDesigners', label: 'Who are your favorite fabric designers?' },
+  { key: 'patternDesigners', label: 'Who are your favorite pattern designers or favorite patterns?' },
+  { key: 'favoriteColors', label: 'Favorite colors?' },
+  {
+    key: 'favoriteTreat',
+    label: 'Favorite sweet treats?',
+    hint: 'Your maker may tuck one into your package!',
+    placeholder: 'Chocolate, caramels, gummy bears…',
+    max: 100,
+  },
+  { key: 'allergies', label: 'Do you have any allergies? (including pets or smoke)', hint: 'Write "None" if you don\'t.' },
+  { key: 'pets', label: 'Do you have pets?', hint: 'Write "None" if you don\'t.' },
+  { key: 'sewingMachine', label: 'What sewing machine do you use?', optional: true },
+  {
+    key: 'dislikes',
+    label: "Is there anything you don't want? (particular fabrics, colors or prints)",
+    hint: 'Write "Nothing" if anything goes.',
+  },
+];
 
 /** Seconds left until `until`, re-rendering every second while it counts down. */
 function useCountdown(until: number) {
@@ -44,7 +84,14 @@ export default function SwapJoinPage() {
   // The phone's country follows the address country until the person picks one themselves.
   const [phoneCountry, setPhoneCountry] = useState<string | null>(null);
   const [phoneNumber, setPhoneNumber] = useState('');
-  const [favoriteTreat, setFavoriteTreat] = useState('');
+  const [experience, setExperience] = useState<ExperienceForm>(EMPTY_EXPERIENCE);
+  const [about, setAbout] = useState<AboutForm>(EMPTY_ABOUT);
+  const [guardian, setGuardian] = useState<boolean | null>(null);
+  const [angel, setAngel] = useState<boolean | null>(null);
+  const [rules, setRules] = useState<Record<string, string>>({});
+  // Rules questions the server said were answered wrong, until the person changes them.
+  const [wrongRules, setWrongRules] = useState<string[]>([]);
+  const [agreed, setAgreed] = useState(false);
   const [shipsInternationally, setShipsInternationally] = useState<boolean | null>(null);
   const [igInput, setIgInput] = useState('');
   const [handleInput, setHandleInput] = useState('');
@@ -73,7 +120,14 @@ export default function SwapJoinPage() {
           setPhoneCountry(profile.phone.country || null);
           setPhoneNumber(profile.phone.number);
         }
-        if (profile.favoriteTreat) setFavoriteTreat(profile.favoriteTreat);
+        if (profile.experience) {
+          const x = profile.experience;
+          setExperience({ ...x, styleOther: x.styleOther ?? '' });
+        }
+        if (profile.about) {
+          const a = profile.about;
+          setAbout({ ...EMPTY_ABOUT, ...Object.fromEntries(Object.entries(a).map(([k, v]) => [k, v ?? ''])) } as AboutForm);
+        }
         if (profile.shipsInternationally !== null) setShipsInternationally(profile.shipsInternationally);
         if (profile.instagram) {
           const { handle, postUrl, result, current } = profile.instagram;
@@ -138,8 +192,20 @@ export default function SwapJoinPage() {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (shipsInternationally === null) {
-      setError("Please tell us whether you're willing to ship internationally.");
+    const unanswered =
+      shipsInternationally === null
+        ? "Please tell us whether you're willing to ship internationally."
+        : experience.comfortableTechniques === null
+          ? 'Please tell us whether you are comfortable with binding, foundation paper piecing and English paper piecing.'
+          : experience.styles.length === 0
+            ? 'Please tick at least one style.'
+            : guardian === null
+              ? 'Please tell us whether you would like to be a Swap Guardian.'
+              : angel === null
+                ? 'Please tell us whether you would like to be a Swap Angel.'
+                : null;
+    if (unanswered) {
+      setError(unanswered);
       return;
     }
     setBusy(true);
@@ -150,14 +216,24 @@ export default function SwapJoinPage() {
         body: {
           address,
           phone: { country: shownPhoneCountry, number: phoneNumber },
-          favoriteTreat,
           shipsInternationally,
           instagramPublicConfirmed: current?.result !== 'public' ? confirmPublic : undefined,
+          experience: {
+            ...experience,
+            styleOther: experience.styles.includes('other') ? experience.styleOther : null,
+          },
+          about,
+          volunteer: { guardian, angel },
+          rules,
+          agreed,
         },
       });
       navigate(`/swaps/${swapId}`);
     } catch (err) {
       setError((err as Error).message);
+      const wrong = err instanceof ApiError && Array.isArray(err.data.wrongRules) ? (err.data.wrongRules as string[]) : [];
+      setWrongRules(wrong);
+      if (wrong.length > 0) document.getElementById(`rule-${wrong[0]}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     } finally {
       setBusy(false);
     }
@@ -277,7 +353,7 @@ export default function SwapJoinPage() {
         </fieldset>
 
         <fieldset className="stack">
-          <legend>Contact and preferences</legend>
+          <legend>Contact and shipping</legend>
           <div>
             <label htmlFor="phoneNumber">Phone number</label>
             <p className="muted small" id="phone-hint">
@@ -309,46 +385,13 @@ export default function SwapJoinPage() {
               />
             </div>
           </div>
-          <div>
-            <label htmlFor="favoriteTreat">Favorite sweet treat</label>
-            <p className="muted small" id="treat-hint">
-              Your maker may tuck one into your package!
-            </p>
-            <input
-              id="favoriteTreat"
-              required
-              maxLength={100}
-              aria-describedby="treat-hint"
-              placeholder="Chocolate, caramels, gummy bears…"
-              value={favoriteTreat}
-              onChange={(e) => setFavoriteTreat(e.target.value)}
-            />
-          </div>
-          <fieldset className="plain">
-            <legend className="label">Are you willing to ship internationally?</legend>
-            <p className="muted small">If yes, you might make for someone in another country.</p>
-            <div className="choices">
-              <label className="choice">
-                <input
-                  type="radio"
-                  name="shipsInternationally"
-                  required
-                  checked={shipsInternationally === true}
-                  onChange={() => setShipsInternationally(true)}
-                />
-                Yes
-              </label>
-              <label className="choice">
-                <input
-                  type="radio"
-                  name="shipsInternationally"
-                  checked={shipsInternationally === false}
-                  onChange={() => setShipsInternationally(false)}
-                />
-                No
-              </label>
-            </div>
-          </fieldset>
+          <YesNo
+            name="shipsInternationally"
+            label="Are you willing to ship internationally?"
+            hint="If yes, you might make for someone in another country."
+            value={shipsInternationally}
+            onChange={setShipsInternationally}
+          />
         </fieldset>
 
         <fieldset className="stack">
@@ -426,6 +469,153 @@ export default function SwapJoinPage() {
           )}
         </fieldset>
 
+        <fieldset className="stack">
+          <legend>Experience</legend>
+          <div>
+            <label htmlFor="otherSwaps">Have you participated in other online swaps? If so, which ones?</label>
+            <p className="muted small">Write "None" if this is your first.</p>
+            <input
+              id="otherSwaps"
+              required
+              maxLength={300}
+              value={experience.otherSwaps}
+              onChange={(e) => setExperience({ ...experience, otherSwaps: e.target.value })}
+            />
+          </div>
+          <YesNo
+            name="comfortableTechniques"
+            label="Are you comfortable with binding, foundation paper piecing and English paper piecing?"
+            value={experience.comfortableTechniques}
+            onChange={(v) => setExperience({ ...experience, comfortableTechniques: v })}
+          />
+          <fieldset className="plain">
+            <legend className="label">How would you describe your style? (tick all that apply)</legend>
+            <div className="choices">
+              {STYLES.map(([value, label]) => (
+                <label key={value} className="choice">
+                  <input
+                    type="checkbox"
+                    checked={experience.styles.includes(value)}
+                    onChange={(e) =>
+                      setExperience({
+                        ...experience,
+                        styles: e.target.checked
+                          ? [...experience.styles, value]
+                          : experience.styles.filter((s: Style) => s !== value),
+                      })
+                    }
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+            {experience.styles.includes('other') && (
+              <div>
+                <label htmlFor="styleOther">Your other style</label>
+                <input
+                  id="styleOther"
+                  required
+                  maxLength={100}
+                  value={experience.styleOther}
+                  onChange={(e) => setExperience({ ...experience, styleOther: e.target.value })}
+                />
+              </div>
+            )}
+          </fieldset>
+        </fieldset>
+
+        <fieldset className="stack">
+          <legend>Volunteers</legend>
+          <YesNo
+            name="guardian"
+            label="Are you interested in being a Swap Guardian?"
+            hint="A swap guardian oversees a group of swappers, handles check-ins and questions, and helps the swap move along to completion. Imagine a mom duck guiding her ducklings across the street."
+            value={guardian}
+            onChange={setGuardian}
+          />
+          <YesNo
+            name="angel"
+            label="Are you interested in being a Swap Angel?"
+            hint="A swap angel only gets tapped when a partner misses their swap package for one reason or another."
+            value={angel}
+            onChange={setAngel}
+          />
+        </fieldset>
+
+        {(data.swap.rulesQuestions ?? []).length > 0 && (
+          <fieldset className="stack">
+            <legend>Rules check</legend>
+            <p className="muted small">
+              {data.swap.rulesPostUrl ? (
+                <>
+                  The answers are in the{' '}
+                  <a href={data.swap.rulesPostUrl} target="_blank" rel="noopener">
+                    swap post
+                  </a>
+                  .
+                </>
+              ) : (
+                'Pick the right answer to each question.'
+              )}
+            </p>
+            {data.swap.rulesQuestions!.map((q) => (
+              <RulesAnswer
+                key={q.id}
+                question={q}
+                value={rules[q.id!] ?? null}
+                wrong={wrongRules.includes(q.id!)}
+                onChange={(choice) => {
+                  setRules({ ...rules, [q.id!]: choice });
+                  setWrongRules(wrongRules.filter((id) => id !== q.id));
+                }}
+              />
+            ))}
+          </fieldset>
+        )}
+
+        <fieldset className="stack">
+          <legend>About you, for your partner</legend>
+          <p className="muted small">Your maker will see these answers, to help them make something you'll love.</p>
+          {ABOUT_FIELDS.map((f) => (
+            <div key={f.key}>
+              <label htmlFor={f.key}>
+                {f.label}
+                {f.optional && <span className="muted"> (optional)</span>}
+              </label>
+              {f.hint && (
+                <p className="muted small" id={`${f.key}-hint`}>
+                  {f.hint}
+                </p>
+              )}
+              <input
+                id={f.key}
+                required={!f.optional}
+                maxLength={f.max ?? 300}
+                aria-describedby={f.hint ? `${f.key}-hint` : undefined}
+                placeholder={f.placeholder}
+                value={about[f.key]}
+                onChange={(e) => setAbout({ ...about, [f.key]: e.target.value })}
+              />
+            </div>
+          ))}
+        </fieldset>
+
+        {data.swap.rulesPostUrl && (
+          <fieldset className="stack">
+            <legend>Agreement</legend>
+            <label className="checkbox">
+              <input type="checkbox" required checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
+              <span>
+                I've read the{' '}
+                <a href={data.swap.rulesPostUrl} target="_blank" rel="noopener">
+                  swap post
+                </a>{' '}
+                and agree to all the rules.
+              </span>
+            </label>
+          </fieldset>
+        )}
+
         {error && (
           <p className="error" role="alert">
             {error}
@@ -436,8 +626,8 @@ export default function SwapJoinPage() {
         </button>
         {!igOk && <p className="muted small">Check your Instagram above to finish signing up.</p>}
         <p className="muted small">
-          We share your name, address and favorite sweet treat with your maker partner. Your phone number is only
-          seen by the swap's organizers. See our{' '}
+          We share your name, address and your "About you" answers with your maker partner. Your phone number,
+          experience and volunteer answers are only seen by the swap's organizers. See our{' '}
           <a href="/privacy" target="_blank" rel="noopener">
             Privacy Policy
           </a>
@@ -445,6 +635,70 @@ export default function SwapJoinPage() {
         </p>
       </form>
     </main>
+  );
+}
+
+/** A required Yes/No question, as two big radio buttons. */
+function YesNo({
+  name,
+  label,
+  hint,
+  value,
+  onChange,
+}: {
+  name: string;
+  label: ReactNode;
+  hint?: string;
+  value: boolean | null;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <fieldset className="plain">
+      <legend className="label">{label}</legend>
+      {hint && <p className="muted small">{hint}</p>}
+      <div className="choices">
+        <label className="choice">
+          <input type="radio" name={name} required checked={value === true} onChange={() => onChange(true)} />
+          Yes
+        </label>
+        <label className="choice">
+          <input type="radio" name={name} checked={value === false} onChange={() => onChange(false)} />
+          No
+        </label>
+      </div>
+    </fieldset>
+  );
+}
+
+/** One rules question. After a wrong answer it's highlighted until the person picks another. */
+function RulesAnswer({
+  question,
+  value,
+  wrong,
+  onChange,
+}: {
+  question: RulesQuestion;
+  value: string | null;
+  wrong: boolean;
+  onChange: (choice: string) => void;
+}) {
+  return (
+    <fieldset id={`rule-${question.id}`} className={wrong ? 'plain warning' : 'plain'} aria-invalid={wrong || undefined}>
+      <legend className="label">{question.prompt}</legend>
+      {wrong && (
+        <p role="alert">
+          <strong>That's not right.</strong> Check the swap post and pick another answer.
+        </p>
+      )}
+      <div className="choices">
+        {question.choices.map((choice) => (
+          <label key={choice} className="choice">
+            <input type="radio" name={`rule-${question.id}`} required checked={value === choice} onChange={() => onChange(choice)} />
+            {choice}
+          </label>
+        ))}
+      </div>
+    </fieldset>
   );
 }
 

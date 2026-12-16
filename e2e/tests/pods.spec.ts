@@ -226,7 +226,8 @@ test('when someone drops out, the manager sees who needs a maker and fixes it', 
       'Making For 2,Make 2 Confirmed,Make 2 Shipped,Make 2 Tracking,Make 2 Tracking link,' +
       'Making For 3,Make 3 Confirmed,Make 3 Shipped,Make 3 Tracking,Make 3 Tracking link,' +
       'Making For 4,Make 4 Confirmed,Make 4 Shipped,Make 4 Tracking,Make 4 Tracking link,' +
-      'Making For 5,Make 5 Confirmed,Make 5 Shipped,Make 5 Tracking,Make 5 Tracking link,Made by',
+      'Making For 5,Make 5 Confirmed,Make 5 Shipped,Make 5 Tracking,Make 5 Tracking link,Made by,' +
+      `Other swaps,"Binding, FPP and EPP",Style,Swap Guardian,Swap Angel,Pinterest,Fabric designers,Pattern designers,Favorite colors,Allergies,Pets,Sewing machine,Doesn't want,Agreed to rules`,
   );
   expect(lines).toHaveLength(1 + 7);
   const franRow = lines.find((l) => l.startsWith(fran.name))!.split(',');

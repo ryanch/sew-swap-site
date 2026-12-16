@@ -11,9 +11,10 @@ import { toCsv } from '../pods/csv';
 import { planLoop } from '../pods/loop';
 import { planSplit } from '../pods/split';
 import { formatPhone } from '../profile/phone';
+import { aboutView, experienceView, styleLabels } from '../profile/about';
 import { addressView } from './profile';
 import { carrierLabel, toShipment, type Shipment } from '../shipping/tracking';
-import { canManage, getSwap, swapAccess, swapParamsSchema, type HelperDoc, type SwapAccess } from '../swaps/access';
+import { canManage, getSwap, getSwapDoc, swapAccess, swapParamsSchema, type HelperDoc, type SwapAccess } from '../swaps/access';
 
 // Everything here is the swap manager's private view: skill levels, pods and who makes for whom
 // are never sent to participants. Every route answers 404 for a missing swap and 403 unless the
@@ -35,6 +36,10 @@ type MemberDoc = {
   CreatedAt: Timestamp;
   SkillLevel?: number | null;
   PodId?: string | null;
+  Guardian?: boolean | null;
+  Angel?: boolean | null;
+  RulesAnswers?: Record<string, string> | null;
+  AgreedToRulesAt?: Timestamp | null;
 };
 
 type PodDoc = { SwapId: string; PodId: string; Name: string };
@@ -74,6 +79,8 @@ export type MemberFilters = {
   needs?: 'maker' | 'recipient' | 'confirmation' | 'shipping';
   /** Whether they said they'll ship internationally; `unknown` is people who joined before we asked. */
   ships?: 'yes' | 'no' | 'unknown';
+  /** People who offered to be a Swap Guardian or a Swap Angel. */
+  volunteer?: 'guardian' | 'angel';
   /** Only people in these pods (a helper's pods). Not a query parameter. */
   inPods?: Set<string>;
 };
@@ -87,6 +94,7 @@ const filterProperties = {
   skill: { type: 'string', enum: ['1', '2', '3', '4', '5', 'none'] },
   needs: { type: 'string', enum: ['maker', 'recipient', 'confirmation', 'shipping'] },
   ships: { type: 'string', enum: ['yes', 'no', 'unknown'] },
+  volunteer: { type: 'string', enum: ['guardian', 'angel'] },
 } as const;
 
 const read = (q: Query, tx?: Transaction) => (tx ? tx.get(q) : q.get());
@@ -167,6 +175,8 @@ function matches(r: MemberRow, f: MemberFilters, assignments: AssignmentDoc[]) {
     const ships = r.profile?.ShipsInternationally ?? null;
     if ((f.ships === 'yes' ? true : f.ships === 'no' ? false : null) !== ships) return false;
   }
+  if (f.volunteer === 'guardian' && m.Guardian !== true) return false;
+  if (f.volunteer === 'angel' && m.Angel !== true) return false;
   if (f.needs) {
     const id = r.UserId;
     const has = (test: (a: AssignmentDoc) => boolean) => assignments.some(test);
@@ -251,9 +261,15 @@ function toMember(r: MemberRow, data: SwapData, pairs: Awaited<ReturnType<typeof
     region: r.profile?.Region ?? null,
     city: r.profile?.City ?? null,
     phone: formatPhone(r.profile?.Phone),
-    favoriteTreat: r.profile?.FavoriteTreat ?? null,
     // null for people who joined before we asked.
     shipsInternationally: r.profile?.ShipsInternationally ?? null,
+    experience: experienceView(r.profile),
+    about: aboutView(r.profile),
+    // null for people who joined before we asked.
+    volunteer: typeof r.member.Guardian === 'boolean' ? { guardian: r.member.Guardian, angel: r.member.Angel === true } : null,
+    // The choice they picked for each rules question, by question id.
+    rulesAnswers: r.member.RulesAnswers ?? {},
+    agreedToRulesAt: toIso(r.member.AgreedToRulesAt),
     makingFor: pairs.makingFor.get(r.UserId) ?? [],
     madeBy: pairs.madeBy.get(r.UserId) ?? [],
     lastRemindedAt: toIso(data.reminded.confirm_reminder.get(r.UserId)),
@@ -713,7 +729,8 @@ export async function podRoutes(app: FastifyInstance) {
       if (!access) return reply;
       const helper = access.kind === 'helper';
       const { swapId } = req.params;
-      const swap = (await getSwap(swapId))!;
+      const swap = (await getSwapDoc(swapId))!;
+      const questions = swap.RulesQuestions ?? [];
       const filters = scopeFilters(access, {}) as MemberFilters;
       const { rows: list, data } = await queryMembers(swapId, filters, { limit: 100_000 }, { pods: true, assignments: true });
       const pairs = await pairingsFor(data, list.map((r) => r.UserId), access);
@@ -739,6 +756,13 @@ export async function podRoutes(app: FastifyInstance) {
             return [i === 0 ? 'Making For' : `Making For ${i + 1}`, `${make} Confirmed`, `${make} Shipped`, `${make} Tracking`, `${make} Tracking link`];
           }).flat(),
           'Made by',
+          // The other sign-up answers, then this swap's rules questions. Older columns stay where they were.
+          'Other swaps', 'Binding, FPP and EPP', 'Style',
+          'Swap Guardian', 'Swap Angel',
+          'Pinterest', 'Fabric designers', 'Pattern designers', 'Favorite colors',
+          'Allergies', 'Pets', 'Sewing machine', "Doesn't want",
+          ...questions.map((q) => `Rules: ${q.Prompt}`),
+          'Agreed to rules',
         ],
         ...members.map((m) => {
           const p = byId.get(m.userId)!.profile;
@@ -756,8 +780,8 @@ export async function podRoutes(app: FastifyInstance) {
             p?.PostalCode ?? null,
             p?.Country ?? null,
             m.phone,
-            m.favoriteTreat,
-            m.shipsInternationally === null ? '' : m.shipsInternationally ? 'Yes' : 'No',
+            m.about?.favoriteTreat,
+            yesNo(m.shipsInternationally),
             m.pod.name,
             ...(helper ? [] : [m.skillLevel]),
             ...Array.from({ length: MAX_RECIPIENTS }, (_, i) => {
@@ -773,10 +797,25 @@ export async function podRoutes(app: FastifyInstance) {
               ];
             }).flat(),
             m.madeBy.map(label).join('; '),
+            m.experience?.otherSwaps,
+            yesNo(m.experience?.comfortableTechniques),
+            m.experience && styleLabels(m.experience),
+            yesNo(m.volunteer?.guardian),
+            yesNo(m.volunteer?.angel),
+            m.about?.pinterestUrl,
+            m.about?.fabricDesigners,
+            m.about?.patternDesigners,
+            m.about?.favoriteColors,
+            m.about?.allergies,
+            m.about?.pets,
+            m.about?.sewingMachine,
+            m.about?.dislikes,
+            ...questions.map((q) => m.rulesAnswers[q.Id] ?? ''),
+            m.agreedToRulesAt ? 'Yes' : '',
           ];
         }),
       ]);
-      const file = `${swap.title.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'swap'}-makers.csv`;
+      const file = `${swap.Title.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'swap'}-makers.csv`;
       return reply
         .header('Content-Type', 'text/csv; charset=utf-8')
         .header('Content-Disposition', `attachment; filename="${file}"`)
@@ -784,6 +823,9 @@ export async function podRoutes(app: FastifyInstance) {
     },
   );
 }
+
+/** A yes/no answer for the CSV; blank for people who joined before we asked. */
+const yesNo = (v: boolean | null | undefined) => (v === null || v === undefined ? '' : v ? 'Yes' : 'No');
 
 /** What the pages need to know about the caller: helpers get a read-only view of their pods. */
 export function accessView(access: SwapAccess) {
