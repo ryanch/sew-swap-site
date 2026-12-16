@@ -16,6 +16,7 @@
     "fastify": "^5.2.0",
     "fastify-plugin": "^5.0.1",
     "google-auth-library": "^10.1.0",
+    "libphonenumber-js": "^1.13.18",
     "nodemailer": "^6.9.16"
   },
   "devDependencies": {

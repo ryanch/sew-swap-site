@@ -15,6 +15,13 @@ export const US_ADDRESS = {
   country: 'US',
 };
 
+/** The other required sign-up answers. Spread into every membership PUT body. */
+export const SIGNUP_EXTRAS = {
+  phone: { country: 'US', number: '201 555 0123' },
+  favoriteTreat: 'Fudge',
+  shipsInternationally: true,
+};
+
 /** First, last and full name fields for an address. One word gets a last name of "Sew". */
 export function nameFields(full: string) {
   const [firstName, ...rest] = full.split(' ');
@@ -37,10 +44,10 @@ export async function joinSwap(page: Page, swapId: string) {
     const check = await page.request.post('/api/me/instagram/check', { data: { input: postLink(uniqueHandle()) } });
     expect(check.status()).toBe(200);
   }
-  return page.request.put(`/api/swaps/${swapId}/membership`, { data: { address: US_ADDRESS } });
+  return page.request.put(`/api/swaps/${swapId}/membership`, { data: { address: US_ADDRESS, ...SIGNUP_EXTRAS } });
 }
 
-/** Fills the US address fields on the sign-up page. */
+/** Fills the US address fields on the sign-up page, then the phone, treat and shipping answer. */
 export async function fillUsAddress(page: Page) {
   await page.getByLabel('Country').selectOption('US');
   await page.getByLabel('First name').fill(US_ADDRESS.firstName);
@@ -49,6 +56,14 @@ export async function fillUsAddress(page: Page) {
   await page.getByLabel('City').fill(US_ADDRESS.city);
   await page.getByLabel('State').selectOption(US_ADDRESS.region);
   await page.getByLabel('ZIP code').fill(US_ADDRESS.postalCode);
+  await fillContact(page);
+}
+
+/** Fills the phone number, favorite treat and "ship internationally" on the sign-up page. */
+export async function fillContact(page: Page, ships: 'Yes' | 'No' = 'Yes') {
+  await page.getByLabel('Phone number').fill(SIGNUP_EXTRAS.phone.number);
+  await page.getByLabel('Favorite sweet treat').fill(SIGNUP_EXTRAS.favoriteTreat);
+  await page.getByRole('radio', { name: ships }).check();
 }
 
 export const checkButton = (page: Page) => page.getByRole('button', { name: /Check my Instagram|Try again/ });

@@ -99,6 +99,8 @@ test('helpers see only their pods, without skill', async () => {
   expect((await helper.api.get(`/api/swaps/${swapId}/members/${p.c.userId}`)).status()).toBe(404);
   const detail = await getJson(helper.api, `/api/swaps/${swapId}/members/${p.a.userId}`);
   expect(detail.member.address).toBeTruthy();
+  // Helpers see the phone and preferences, like managers.
+  expect([detail.member.phone, detail.member.favoriteTreat, detail.member.shipsInternationally]).toEqual(['+1 201 555 0123', 'Fudge', true]);
   expect(detail.member).not.toHaveProperty('skillLevel');
   expect((await getJson(helper.api, `/api/swaps/${swapId}/pods`)).pods).toEqual([{ podId: p1, name: 'One', count: 3 }]);
 

@@ -10,6 +10,7 @@ import type { IgResult } from '../instagram/check';
 import { cleanInstagramHandle } from '../instagram/handle';
 import { parsePostLink } from '../instagram/post';
 import type { Address } from '../profile/address';
+import { nationalPhone, type Phone } from '../profile/phone';
 
 /** Checks are kept this long (a TTL policy on ExpiresAt deletes them), then forgotten. */
 const CHECK_KEEP_DAYS = 30;
@@ -39,6 +40,10 @@ export async function readProfile(tx: Transaction | undefined, userId: string): 
     PostalCode: p.PostalCode ?? null,
     InstagramHandle: p.InstagramHandle ?? null,
     InstagramPostUrl: p.InstagramPostUrl ?? null,
+    Phone: p.Phone ?? null,
+    PhoneCountry: p.PhoneCountry ?? null,
+    FavoriteTreat: p.FavoriteTreat ?? null,
+    ShipsInternationally: p.ShipsInternationally ?? null,
     InstagramStatus: (p.InstagramStatus as ProfileRow['InstagramStatus']) ?? null,
     InstagramCheckedAt: toIso(p.InstagramCheckedAt),
     InstagramFresh: !!p.InstagramCheckedAt && p.InstagramCheckedAt.toMillis() > Date.now() - validMs,
@@ -74,6 +79,33 @@ export function addressColumns(a: Address) {
     Region: a.region || null,
     PostalCode: a.postalCode || null,
   };
+}
+
+/** Treats are free text typed by participants; this is the most we keep. */
+export const TREAT_MAX = 100;
+
+/** The phone and preferences columns from a sign-up. */
+export function extraColumns(x: { phone: Phone; favoriteTreat: string; shipsInternationally: boolean }) {
+  return {
+    Phone: x.phone.e164,
+    PhoneCountry: x.phone.country || null,
+    FavoriteTreat: x.favoriteTreat,
+    ShipsInternationally: x.shipsInternationally,
+  };
+}
+
+/** Checks the favorite treat and the shipping answer from the request body. */
+export function validateExtras(body: {
+  favoriteTreat?: unknown;
+  shipsInternationally?: unknown;
+}): { favoriteTreat: string; shipsInternationally: boolean } | { error: string } {
+  const treat = typeof body.favoriteTreat === 'string' ? body.favoriteTreat.trim().replace(/\s+/g, ' ') : '';
+  if (!treat) return { error: 'Please tell us your favorite sweet treat.' };
+  if (treat.length > TREAT_MAX) return { error: `Please keep your favorite sweet treat under ${TREAT_MAX} letters.` };
+  if (typeof body.shipsInternationally !== 'boolean') {
+    return { error: "Please tell us whether you're willing to ship internationally." };
+  }
+  return { favoriteTreat: treat, shipsInternationally: body.shipsInternationally };
 }
 
 /**
@@ -125,6 +157,9 @@ export async function profileRoutes(app: FastifyInstance) {
     return {
       email: req.user!.email,
       address: p?.Country ? addressView(p) : null,
+      phone: p?.Phone ? { country: p.PhoneCountry ?? '', number: nationalPhone(p.Phone) } : null,
+      favoriteTreat: p?.FavoriteTreat ?? null,
+      shipsInternationally: p?.ShipsInternationally ?? null,
       instagram:
         p?.InstagramHandle && p.InstagramStatus
           ? {

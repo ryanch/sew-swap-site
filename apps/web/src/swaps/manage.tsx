@@ -203,6 +203,7 @@ export function MemberRow({
           {member.email}
           {place && ` · ${place}`}
         </div>
+        {member.shipsInternationally === false && <span className="badge">Won't ship abroad</span>}
       </div>
       <div className="member-tools">
         <InstagramLink handle={member.instagramHandle} confirmed={member.instagramConfirmed} />

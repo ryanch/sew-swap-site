@@ -4,7 +4,9 @@
  *   docker compose exec api npm run seed:demo
  *
  * 5 live in Hawaii, 8 in Canada and 37 elsewhere in the US. Skill levels 1–5 are spread evenly
- * (10 each) and everyone starts in the Default pod with no pairings. The same 50 people
+ * (10 each) and everyone starts in the Default pod with no pairings. Everyone has a phone number
+ * and a favorite treat; everyone in Hawaii and Canada will ship internationally, and every third
+ * person elsewhere won't. The same 50 people
  * (demo01@example.test … demo50@example.test) are reused, so each run adds one new swap.
  * The emulator keeps data in memory, so run it again after restarting `firestore`.
  */
@@ -12,7 +14,8 @@ import { randomUUID } from 'node:crypto';
 import { config } from '../config';
 import { col, db, memberId, now } from '../db/firestore';
 import { validateAddress, type Address } from '../profile/address';
-import { addressColumns } from '../routes/profile';
+import { validatePhone } from '../profile/phone';
+import { addressColumns, extraColumns } from '../routes/profile';
 
 type Place = Omit<Address, 'name' | 'firstName' | 'lastName' | 'line1' | 'line2'>;
 const us = (city: string, region: string, postalCode: string): Place => ({ city, region, postalCode, country: 'US' });
@@ -85,6 +88,7 @@ const FIRST = [
   'Eli', 'Fay', 'Gus', 'Hana', 'Ike', 'June', 'Kit', 'Lola', 'Max', 'Nell',
   'Opal', 'Pete', 'Ruby', 'Sid', 'Tara', 'Ula', 'Vera', 'Walt', 'Yuki', 'Zoe',
 ];
+const TREATS = ['Dark chocolate', 'Salted caramels', 'Gummy bears', 'Shortbread', 'Maple fudge', 'Licorice', 'Toffee'];
 const LAST = ['Stitch', 'Baste', 'Hemming', 'Quilter', 'Bobbin', 'Thimble', 'Seamwell', 'Pinney', 'Selvage', 'Tuck'];
 
 async function main() {
@@ -98,10 +102,16 @@ async function main() {
     const last = LAST[i % LAST.length];
     const checked = validateAddress({ firstName: first, lastName: last, line1: `${100 + i} Main St`, line2: '', ...place });
     if ('error' in checked) throw new Error(`${place.city}: ${checked.error}`);
+    // 555-01xx numbers are set aside for fiction, so these never reach anyone.
+    const areaCode = place.country === 'CA' ? '613' : place.region === 'HI' ? '808' : '201';
+    const phone = validatePhone({ country: place.country, number: `${areaCode} 555 01${String(i).padStart(2, '0')}` });
+    if ('error' in phone) throw new Error(`${place.city}: ${phone.error}`);
+    const local = place.country === 'US' && place.region !== 'HI';
     return {
       email: `demo${String(i + 1).padStart(2, '0')}@example.test`,
       instagram: `demo_${first}_${last}`.toLowerCase(),
       address: checked.address,
+      extras: { phone: phone.phone, favoriteTreat: TREATS[i % TREATS.length], shipsInternationally: !local || i % 3 !== 0 },
       // Every fifth person shares a level, so each of 1–5 gets 10 people across all the places.
       skillLevel: (i % 5) + 1,
     };
@@ -180,6 +190,7 @@ async function main() {
         {
           UserId: id,
           ...addressColumns(p.address),
+          ...extraColumns(p.extras),
           InstagramHandle: p.instagram,
           InstagramStatus: 'public',
           InstagramCheckedAt: at,

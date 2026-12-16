@@ -10,6 +10,7 @@ import { newPairingEmail } from '../email/templates';
 import { toCsv } from '../pods/csv';
 import { planLoop } from '../pods/loop';
 import { planSplit } from '../pods/split';
+import { formatPhone } from '../profile/phone';
 import { addressView } from './profile';
 import { carrierLabel, toShipment, type Shipment } from '../shipping/tracking';
 import { canManage, getSwap, swapAccess, swapParamsSchema, type HelperDoc, type SwapAccess } from '../swaps/access';
@@ -71,6 +72,8 @@ export type MemberFilters = {
   region?: string;
   skill?: string;
   needs?: 'maker' | 'recipient' | 'confirmation' | 'shipping';
+  /** Whether they said they'll ship internationally; `unknown` is people who joined before we asked. */
+  ships?: 'yes' | 'no' | 'unknown';
   /** Only people in these pods (a helper's pods). Not a query parameter. */
   inPods?: Set<string>;
 };
@@ -83,6 +86,7 @@ const filterProperties = {
   region: { type: 'string', maxLength: 100 },
   skill: { type: 'string', enum: ['1', '2', '3', '4', '5', 'none'] },
   needs: { type: 'string', enum: ['maker', 'recipient', 'confirmation', 'shipping'] },
+  ships: { type: 'string', enum: ['yes', 'no', 'unknown'] },
 } as const;
 
 const read = (q: Query, tx?: Transaction) => (tx ? tx.get(q) : q.get());
@@ -159,6 +163,10 @@ function matches(r: MemberRow, f: MemberFilters, assignments: AssignmentDoc[]) {
   if (region && r.profile?.Region?.toLowerCase() !== region) return false;
   const skill = m.SkillLevel ?? null;
   if (f.skill === 'none' ? skill !== null : f.skill && skill !== Number(f.skill)) return false;
+  if (f.ships) {
+    const ships = r.profile?.ShipsInternationally ?? null;
+    if ((f.ships === 'yes' ? true : f.ships === 'no' ? false : null) !== ships) return false;
+  }
   if (f.needs) {
     const id = r.UserId;
     const has = (test: (a: AssignmentDoc) => boolean) => assignments.some(test);
@@ -242,6 +250,10 @@ function toMember(r: MemberRow, data: SwapData, pairs: Awaited<ReturnType<typeof
     country: r.profile?.Country ?? null,
     region: r.profile?.Region ?? null,
     city: r.profile?.City ?? null,
+    phone: formatPhone(r.profile?.Phone),
+    favoriteTreat: r.profile?.FavoriteTreat ?? null,
+    // null for people who joined before we asked.
+    shipsInternationally: r.profile?.ShipsInternationally ?? null,
     makingFor: pairs.makingFor.get(r.UserId) ?? [],
     madeBy: pairs.madeBy.get(r.UserId) ?? [],
     lastRemindedAt: toIso(data.reminded.confirm_reminder.get(r.UserId)),
@@ -719,6 +731,7 @@ export async function podRoutes(app: FastifyInstance) {
         [
           'Name', 'Email', 'Instagram', 'Instagram link', 'Instagram confirmed', 'Name on package',
           'Address line 1', 'Address line 2', 'City', 'State/Region', 'Postal code', 'Country',
+          'Phone', 'Favorite sweet treat', 'Ships internationally',
           'Pod', ...(helper ? [] : ['Skill level']),
           // Each person they make for, then whether the maker has confirmed and shipped that one.
           ...Array.from({ length: MAX_RECIPIENTS }, (_, i) => {
@@ -742,6 +755,9 @@ export async function podRoutes(app: FastifyInstance) {
             p?.Region ?? null,
             p?.PostalCode ?? null,
             p?.Country ?? null,
+            m.phone,
+            m.favoriteTreat,
+            m.shipsInternationally === null ? '' : m.shipsInternationally ? 'Yes' : 'No',
             m.pod.name,
             ...(helper ? [] : [m.skillLevel]),
             ...Array.from({ length: MAX_RECIPIENTS }, (_, i) => {

@@ -1,7 +1,7 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { signIn } from '../helpers/auth';
 import { uniqueEmail } from '../helpers/mailpit';
-import { nameFields, postLink, uniqueHandle, US_ADDRESS } from '../helpers/signup';
+import { nameFields, postLink, uniqueHandle, US_ADDRESS, SIGNUP_EXTRAS } from '../helpers/signup';
 
 const ADMIN_EMAIL = 'admin@example.test';
 
@@ -41,7 +41,7 @@ async function newMaker(browser: Browser, key: string, address: typeof US_ADDRES
   const handle = uniqueHandle(key.toLowerCase());
   expect((await page.request.post('/api/me/instagram/check', { data: { input: postLink(handle) } })).status()).toBe(200);
   const name = `${key} ${run}`;
-  const joined = await page.request.put(`/api/swaps/${swapId}/membership`, { data: { address: { ...address, ...nameFields(name) } } });
+  const joined = await page.request.put(`/api/swaps/${swapId}/membership`, { data: { address: { ...address, ...nameFields(name) }, ...SIGNUP_EXTRAS } });
   expect(joined.status()).toBe(200);
   const userId = (await (await page.request.get('/api/auth/me')).json()).user.userId as string;
   return { key, name, email, handle, userId, context, page };
@@ -220,7 +220,8 @@ test('when someone drops out, the manager sees who needs a maker and fixes it', 
   const csv = await (await admin.request.get(`/api/swaps/${swapId}/export.csv`)).text();
   const lines = csv.replace(/^﻿/, '').trim().split('\r\n');
   expect(lines[0]).toBe(
-    'Name,Email,Instagram,Instagram link,Instagram confirmed,Name on package,Address line 1,Address line 2,City,State/Region,Postal code,Country,Pod,Skill level,' +
+    'Name,Email,Instagram,Instagram link,Instagram confirmed,Name on package,Address line 1,Address line 2,City,State/Region,Postal code,Country,' +
+      'Phone,Favorite sweet treat,Ships internationally,Pod,Skill level,' +
       'Making For,Make Confirmed,Make Shipped,Make Tracking,Make Tracking link,' +
       'Making For 2,Make 2 Confirmed,Make 2 Shipped,Make 2 Tracking,Make 2 Tracking link,' +
       'Making For 3,Make 3 Confirmed,Make 3 Shipped,Make 3 Tracking,Make 3 Tracking link,' +
@@ -230,10 +231,10 @@ test('when someone drops out, the manager sees who needs a maker and fixes it', 
   expect(lines).toHaveLength(1 + 7);
   const franRow = lines.find((l) => l.startsWith(fran.name))!.split(',');
   expect(franRow[3]).toBe(`https://www.instagram.com/${fran.handle}/`);
-  expect(franRow[12]).toBe('Loop');
-  // Columns 14-38 give each person Fran makes for 5 columns: who, confirmed, shipped, tracking and
+  expect(franRow[15]).toBe('Loop');
+  // Columns 17-41 give each person Fran makes for 5 columns: who, confirmed, shipped, tracking and
   // its link (not confirmed or shipped yet: nothing is published).
-  const slots = [14, 19, 24, 29, 34];
+  const slots = [17, 22, 27, 32, 37];
   const makingFor = slots.map((i) => franRow[i]);
   expect(makingFor.filter(Boolean)).toHaveLength(2);
   expect(makingFor).toContain(`${makers.Monica.name} (@${makers.Monica.handle})`);

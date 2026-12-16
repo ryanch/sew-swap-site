@@ -1,3 +1,4 @@
+import { getCountryCallingCode, isSupportedCountry, type CountryCode } from 'libphonenumber-js/min';
 // Mirrored in apps/api/src/profile/address.ts (codes only). Keep the two lists in step.
 export const US_STATES: [string, string][] = [
   ['AL', 'Alabama'], ['AK', 'Alaska'], ['AZ', 'Arizona'], ['AR', 'Arkansas'], ['CA', 'California'],
@@ -55,3 +56,12 @@ export type Address = {
 };
 
 export const EMPTY_ADDRESS: Address = { firstName: '', lastName: '', name: '', line1: '', line2: '', city: '', region: '', postalCode: '', country: 'US' };
+
+/**
+ * Countries for the phone number picker, labelled with their calling code, like "United Kingdom (+44)".
+ * Only countries the phone library knows, in the same order as COUNTRIES.
+ */
+export const PHONE_COUNTRIES: [string, string][] = COUNTRIES.filter(([code]) => isSupportedCountry(code)).map(([code, name]) => [
+  code,
+  `${name} (+${getCountryCallingCode(code as CountryCode)})`,
+]);

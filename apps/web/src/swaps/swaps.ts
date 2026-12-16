@@ -53,6 +53,11 @@ export type SwapMember = {
   country: string | null;
   region: string | null;
   city: string | null;
+  /** Formatted for reading, like +1 201 555 0123. */
+  phone: string | null;
+  favoriteTreat: string | null;
+  /** null for people who joined before we asked. */
+  shipsInternationally: boolean | null;
   makingFor: Paired[];
   madeBy: Paired[];
   /** The last confirmation reminder this person was sent for this swap. */
@@ -84,6 +89,7 @@ export type MemberFilters = {
   region?: string;
   skill?: string;
   needs?: 'maker' | 'recipient' | 'confirmation' | 'shipping';
+  ships?: 'yes' | 'no' | 'unknown';
 };
 
 /** How the caller sees a swap's people: a manager sees everything; a helper sees their pods, read-only, without skill. */

@@ -174,6 +174,22 @@ select.compact { display: inline-block; width: auto; padding: 6px 10px; font-siz
 .split-form { flex-basis: 100%; }
 .split-form input { max-width: 120px; }
 address.mailing { font-style: normal; }
+fieldset.plain { border: 0; padding: 0; margin: 0; background: none; min-width: 0; }
+legend.label { font-size: inherit; font-weight: 700; padding: 0; margin-bottom: 6px; }
+dl.details { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; }
+dl.details dt { font-weight: 700; }
+dl.details dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 520px) { dl.details { grid-template-columns: 1fr; } dl.details dd { margin-bottom: 8px; } }
+.choices { display: flex; gap: 12px; flex-wrap: wrap; }
+.choices label.choice {
+  display: flex; align-items: center; gap: 10px; padding: 10px 22px; font-size: 1.1rem; font-weight: 700;
+  border: 2px solid var(--border); border-radius: var(--radius); background: var(--paper); cursor: pointer; margin: 0;
+}
+.choices label.choice:has(input:checked) { border-color: var(--teal); background: var(--teal-pale); }
+.choices input[type="radio"] { display: inline-block; width: 1.3em; height: 1.3em; margin: 0; }
+.phone-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.phone-row select { flex: 0 1 16em; min-width: 0; }
+.phone-row input { flex: 1 1 12em; min-width: 0; }
 
 /* One gentle entrance per page. */
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } }

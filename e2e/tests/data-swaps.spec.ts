@@ -12,7 +12,7 @@ import {
   US_ADDRESS,
   type User,
 } from '../helpers/api';
-import { nameFields } from '../helpers/signup';
+import { nameFields, SIGNUP_EXTRAS } from '../helpers/signup';
 
 // What the swap lists and swap pages read back from the database: order, counts, status, and
 // what joining, re-joining and leaving store. The UI flows are in swaps.spec.ts.
@@ -127,7 +127,7 @@ async function checkStatuses(cases: StatusCase[]) {
   for (const [label, opens, closes, status, joinStatus] of cases) {
     const swapId = await createSwap(mgr.api, `Status ${label} ${run}`, { signUpOpens: day(opens), signUpCloses: day(closes) });
     expect((await getJson(plain.api, `/api/swaps/${swapId}`)).signUpStatus, label).toBe(status);
-    const res = await plain.api.put(`/api/swaps/${swapId}/membership`, { data: { address: US_ADDRESS } });
+    const res = await plain.api.put(`/api/swaps/${swapId}/membership`, { data: { address: US_ADDRESS, ...SIGNUP_EXTRAS } });
     expect(res.status(), label).toBe(joinStatus);
     expect((await getJson(plain.api, `/api/swaps/${swapId}`)).membership === null, label).toBe(joinStatus !== 200);
   }
@@ -168,7 +168,7 @@ test('joining again updates the address and keeps one membership', async () => {
   expect(first.member.joinedAt).toBe(joinedAt);
 
   const moved = { ...nameFields(`Moved ${run}`), line1: '9 Elm St', line2: 'Apt 4', city: 'Portland', region: 'or', postalCode: '97201', country: 'us' };
-  expect((await user.api.put(`/api/swaps/${swapId}/membership`, { data: { address: moved } })).status()).toBe(200);
+  expect((await user.api.put(`/api/swaps/${swapId}/membership`, { data: { address: moved, ...SIGNUP_EXTRAS } })).status()).toBe(200);
 
   const list = await getJson(admin.api, `/api/swaps/${swapId}/members`);
   expect(list.total).toBe(1);

@@ -1,7 +1,7 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { signIn } from '../helpers/auth';
 import { uniqueEmail } from '../helpers/mailpit';
-import { checkButton, fillUsAddress, postLink, uniqueHandle, US_ADDRESS } from '../helpers/signup';
+import { checkButton, fillUsAddress, postLink, SIGNUP_EXTRAS, uniqueHandle, US_ADDRESS } from '../helpers/signup';
 
 const ADMIN_EMAIL = 'admin@example.test';
 
@@ -47,7 +47,8 @@ async function openSwap(title: string) {
 }
 
 const check = (page: Page, input: string) => page.request.post('/api/me/instagram/check', { data: { input } });
-const join = (page: Page, swapId: string, data: object) => page.request.put(`/api/swaps/${swapId}/membership`, { data });
+const join = (page: Page, swapId: string, data: object) =>
+  page.request.put(`/api/swaps/${swapId}/membership`, { data: { ...SIGNUP_EXTRAS, ...data } });
 
 test('signing up takes a link to one of your posts, with help for copying it', async ({ browser }) => {
   const user = await newSignedInUser(browser, 'signup');
@@ -138,6 +139,9 @@ test('signing up takes a link to one of your posts, with help for copying it', a
   await page.goto(`/swaps/${nextId}/join`);
   await expect(page.getByLabel('Street address')).toHaveValue(US_ADDRESS.line1);
   await expect(page.getByLabel('State')).toHaveValue(US_ADDRESS.region);
+  await expect(page.getByLabel('Phone number')).toHaveValue('(201) 555-0123');
+  await expect(page.getByLabel('Favorite sweet treat')).toHaveValue(SIGNUP_EXTRAS.favoriteTreat);
+  await expect(page.getByRole('radio', { name: 'Yes' })).toBeChecked();
   await expect(igInput).toHaveValue(`https://www.instagram.com/p/${handle}/`);
   await expect(page.getByText(`This post belongs to @${handle}, and the account is public.`)).toBeVisible();
   await page.getByRole('button', { name: 'Join this swap' }).click();
@@ -224,6 +228,54 @@ test('joining needs a valid address for the country and a checked Instagram', as
   await expect(page.getByLabel('Postal code')).toHaveValue('SW1A 1AA');
   await page.getByLabel('Country').selectOption('CA');
   await expect(page.getByLabel('Province or territory')).toBeVisible();
+
+  await user.context.close();
+});
+
+test('the phone, favorite treat and shipping answer are asked for, and shown to the manager', async ({ browser }) => {
+  const user = await newSignedInUser(browser, 'contact');
+  const swapId = await openSwap(`Contact ${Date.now()}`);
+  const { page } = user;
+
+  await page.goto(`/swaps/${swapId}/join`);
+  const callingCode = page.getByLabel('Calling code for your phone');
+  // The calling code follows the address country until it's picked by hand.
+  await expect(callingCode).toHaveValue('US');
+  await page.getByLabel('Country').selectOption('CA');
+  await expect(callingCode).toHaveValue('CA');
+  await callingCode.selectOption('GB');
+  await page.getByLabel('Country').selectOption('US');
+  await expect(callingCode).toHaveValue('GB');
+
+  await page.getByLabel('First name').fill('Uma');
+  await page.getByLabel('Last name').fill('Contact');
+  await page.getByLabel('Street address').fill(US_ADDRESS.line1);
+  await page.getByLabel('City').fill(US_ADDRESS.city);
+  await page.getByLabel('State').selectOption(US_ADDRESS.region);
+  await page.getByLabel('ZIP code').fill(US_ADDRESS.postalCode);
+  await page.getByLabel('Phone number').fill('07400 123456');
+  await page.getByLabel('Favorite sweet treat').fill('Lemon drizzle');
+  await page.getByLabel('A link to one of your Instagram posts').fill(postLink(uniqueHandle('contact')));
+  await checkButton(page).click();
+  await expect(page.getByText(/and the account is public/)).toBeVisible();
+
+  // Joining without answering about international shipping is stopped.
+  const joinButton = page.getByRole('button', { name: 'Join this swap' });
+  await joinButton.click();
+  await expect(page.getByText("You've joined this swap.")).toHaveCount(0);
+  await page.getByRole('radio', { name: 'No' }).check();
+  await joinButton.click();
+  await expect(page.getByText("You've joined this swap.")).toBeVisible();
+
+  await admin.goto(`/manage/swaps/${swapId}/members`);
+  const row = admin.getByRole('listitem', { name: user.email });
+  await expect(row.getByText("Won't ship abroad")).toBeVisible();
+  await admin.getByLabel('Willing to ship internationally').selectOption('yes');
+  await expect(admin.getByRole('listitem', { name: user.email })).toHaveCount(0);
+  await admin.getByLabel('Willing to ship internationally').selectOption('no');
+  await row.getByRole('link', { name: 'Uma Contact' }).click();
+  await expect(admin.getByRole('link', { name: '+44 7400 123456' })).toHaveAttribute('href', 'tel:+447400123456');
+  await expect(admin.getByText('Lemon drizzle')).toBeVisible();
 
   await user.context.close();
 });
