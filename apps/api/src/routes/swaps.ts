@@ -10,11 +10,23 @@ import type { ProfileDoc } from '../db/people';
 import { validateAddress } from '../profile/address';
 import { validatePhone } from '../profile/phone';
 import { toShipment, type Shipment } from '../shipping/tracking';
-import { bySignUpOpens, canDelete, canManage, getSwap, isSuper, swapParamsSchema, toSwap, type SwapDoc } from '../swaps/access';
-import { addressColumns, extraColumns, validateExtras } from './profile';
+import { bySignUpOpens, canDelete, canManage, getSwap, getSwapDoc, isSuper, swapParamsSchema, toSwap, type SwapDoc } from '../swaps/access';
+import { aboutColumns, experienceColumns, validateAbout, validateExperience } from '../profile/about';
+import { gradeRules, rulesView, validateRulesQuestions } from '../swaps/rules';
+import { addressColumns, extraColumns, validateShips } from './profile';
 
 type JoinBody =
-  | { address?: unknown; phone?: unknown; favoriteTreat?: unknown; shipsInternationally?: unknown; instagramPublicConfirmed?: boolean }
+  | {
+      address?: unknown;
+      phone?: unknown;
+      shipsInternationally?: unknown;
+      instagramPublicConfirmed?: boolean;
+      experience?: unknown;
+      about?: unknown;
+      volunteer?: unknown;
+      rules?: unknown;
+      agreed?: unknown;
+    }
   | undefined;
 
 type SwapBody = {
@@ -25,6 +37,8 @@ type SwapBody = {
   shipBy: string;
   signUpOpens: string;
   signUpCloses: string;
+  rulesPostUrl?: string | null;
+  rulesQuestions?: unknown;
 };
 
 const dateField = { type: 'string', format: 'date' } as const;
@@ -40,14 +54,34 @@ const swapBodySchema = {
     shipBy: dateField,
     signUpOpens: dateField,
     signUpCloses: dateField,
+    rulesPostUrl: { type: ['string', 'null'], maxLength: 500 },
+    // Checked by validateRulesQuestions.
+    rulesQuestions: { type: 'array', maxItems: 50 },
   },
 } as const;
 
-/** Returns an error message, or null when the swap is fine. ISO dates compare correctly as strings. */
-function validate(body: SwapBody): string | null {
-  if (!body.title.trim()) return 'Please give the swap a title.';
-  if (body.signUpCloses < body.signUpOpens) return 'Sign-up must close on or after the day it opens.';
-  return null;
+/** A link to the swap's post, or null. Only https links, since participants open it. */
+function cleanPostUrl(v: string | null | undefined): string | null | { error: string } {
+  const s = (v ?? '').trim();
+  if (!s) return null;
+  try {
+    const url = new URL(/^https?:\/\//i.test(s) ? s : `https://${s}`);
+    if (url.protocol === 'https:' || url.protocol === 'http:') return url.toString();
+  } catch {
+    // Falls through.
+  }
+  return { error: 'The swap post link should be a web address, like https://example.com/blog/my-swap/.' };
+}
+
+/** The checked swap columns, or an error message. ISO dates compare correctly as strings. */
+function validate(body: SwapBody) {
+  if (!body.title.trim()) return { error: 'Please give the swap a title.' };
+  if (body.signUpCloses < body.signUpOpens) return { error: 'Sign-up must close on or after the day it opens.' };
+  const postUrl = cleanPostUrl(body.rulesPostUrl);
+  if (postUrl && typeof postUrl === 'object') return postUrl;
+  const questions = validateRulesQuestions(body.rulesQuestions);
+  if ('error' in questions) return questions;
+  return { columns: { ...columns(body), RulesPostUrl: postUrl, RulesQuestions: questions } };
 }
 
 function columns(body: SwapBody) {
@@ -85,6 +119,14 @@ async function toListedSwaps(swaps: SwapDoc[], managed: Set<string> | null) {
       return { ...toSwap(s), swapperCount: count.data().count };
     }),
   );
+}
+
+/** The two volunteer answers (Swap Guardian and Swap Angel). */
+function validateVolunteer(input: unknown): { guardian: boolean; angel: boolean } | { error: string } {
+  const v = input && typeof input === 'object' ? (input as Record<string, unknown>) : {};
+  if (typeof v.guardian !== 'boolean') return { error: 'Please tell us whether you would like to be a Swap Guardian.' };
+  if (typeof v.angel !== 'boolean') return { error: 'Please tell us whether you would like to be a Swap Angel.' };
+  return { guardian: v.guardian, angel: v.angel };
 }
 
 /** 'upcoming', 'open' or 'closed', on today's UTC date. ISO dates compare correctly as strings. */
@@ -132,8 +174,9 @@ export async function swapRoutes(app: FastifyInstance) {
     '/api/swaps/:swapId',
     { ...auth, schema: { params: swapParamsSchema } },
     async (req, reply) => {
-      const swap = await getSwap(req.params.swapId);
-      if (!swap) return reply.code(404).send({ error: 'That swap was not found.' });
+      const doc = await getSwapDoc(req.params.swapId);
+      if (!doc) return reply.code(404).send({ error: 'That swap was not found.' });
+      const swap = toSwap(doc);
       const userId = req.user!.userId;
       const [membership, canEdit, deletable, helper] = await Promise.all([
         col.swapMembers.doc(memberId(swap.swapId, userId, 'participant')).get(),
@@ -151,7 +194,8 @@ export async function swapRoutes(app: FastifyInstance) {
           .map((a) => toShipment({ ...a, ShippedAt: toIso(a.ShippedAt) })!);
       }
       return {
-        swap,
+        // The answer key only goes to people who can edit the swap; joining grades the answers.
+        swap: { ...swap, rulesQuestions: rulesView(doc.RulesQuestions, canEdit) },
         canEdit,
         canDelete: deletable,
         // The pods the caller helps with, or null when they aren't a helper (or are a super helper,
@@ -190,8 +234,27 @@ export async function swapRoutes(app: FastifyInstance) {
         if ('error' in checked) throw new Problem(checked.error);
         const phone = validatePhone(body.phone);
         if ('error' in phone) throw new Problem(phone.error);
-        const extras = validateExtras(body);
-        if ('error' in extras) throw new Problem(extras.error);
+        const ships = validateShips(body);
+        if ('error' in ships) throw new Problem(ships.error);
+        const experience = validateExperience(body.experience);
+        if ('error' in experience) throw new Problem(experience.error);
+        const volunteer = validateVolunteer(body.volunteer);
+        if ('error' in volunteer) throw new Problem(volunteer.error);
+        const rules = gradeRules(swap.RulesQuestions, body.rules);
+        if (rules.wrong.length > 0) {
+          throw new Problem(
+            rules.wrong.length === 1
+              ? "One of your rules check answers isn't right. Please check the swap post and change it."
+              : "Some of your rules check answers aren't right. Please check the swap post and change them.",
+            400,
+            { wrongRules: rules.wrong },
+          );
+        }
+        const about = validateAbout(body.about);
+        if ('error' in about) throw new Problem(about.error);
+        if (swap.RulesPostUrl && body.agreed !== true) {
+          throw new Problem('Please tick the box to say you have read the swap post and agree to the rules.');
+        }
         const profile = profileSnap.exists ? (profileSnap.data() as ProfileDoc) : null;
         if (!profile?.InstagramStatus) throw new Problem('Please check your Instagram before joining.');
         const freshSince = Date.now() - config.instagram.checkValidDays * 24 * 60 * 60 * 1000;
@@ -205,19 +268,32 @@ export async function swapRoutes(app: FastifyInstance) {
 
         tx.set(
           profileRef,
-          { UserId: userId, ...addressColumns(checked.address), ...extraColumns({ ...extras, phone: phone.phone }), UpdatedAt: now() },
+          {
+            UserId: userId,
+            ...addressColumns(checked.address),
+            ...extraColumns({ ...ships, phone: phone.phone }),
+            ...experienceColumns(experience),
+            ...aboutColumns(about),
+            UpdatedAt: now(),
+          },
           { merge: true },
         );
-        const InstagramPublicConfirmed = isPublic ? null : true;
+        const answers = {
+          InstagramPublicConfirmed: isPublic ? null : true,
+          Guardian: volunteer.guardian,
+          Angel: volunteer.angel,
+          RulesAnswers: rules.answers,
+          AgreedToRulesAt: swap.RulesPostUrl ? now() : null,
+        };
         if (existing.exists) {
           // Joining again keeps the original join time, skill and pod.
-          tx.update(memberRef, { InstagramPublicConfirmed });
+          tx.update(memberRef, answers);
         } else {
           tx.create(memberRef, {
             SwapId: swapId,
             UserId: userId,
             Role: 'participant',
-            InstagramPublicConfirmed,
+            ...answers,
             SkillLevel: null,
             PodId: null,
             CreatedAt: now(),
@@ -255,14 +331,14 @@ export async function swapRoutes(app: FastifyInstance) {
     '/api/swaps',
     { ...manager, schema: { body: swapBodySchema } },
     async (req, reply) => {
-      const problem = validate(req.body);
-      if (problem) return reply.code(400).send({ error: problem });
+      const checked = validate(req.body);
+      if ('error' in checked) return reply.code(400).send({ error: checked.error });
       const swapId = randomUUID();
       const userId = req.user!.userId;
       const at = now();
       const swap: SwapDoc = {
         SwapId: swapId,
-        ...columns(req.body),
+        ...checked.columns,
         MakersPublishedAt: null,
         MakersPublishedBy: null,
         CreatedBy: userId,
@@ -287,9 +363,9 @@ export async function swapRoutes(app: FastifyInstance) {
       if (!(await canManage(req.user!, swapId))) {
         return reply.code(403).send({ error: "You can't change this swap." });
       }
-      const problem = validate(req.body);
-      if (problem) return reply.code(400).send({ error: problem });
-      await col.swaps.doc(swapId).update({ ...columns(req.body), UpdatedAt: now() });
+      const checked = validate(req.body);
+      if ('error' in checked) return reply.code(400).send({ error: checked.error });
+      await col.swaps.doc(swapId).update({ ...checked.columns, UpdatedAt: now() });
       return { swap: await getSwap(swapId) };
     },
   );

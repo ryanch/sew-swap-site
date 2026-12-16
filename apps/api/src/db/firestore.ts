@@ -15,13 +15,13 @@ export const col = {
   users: db.collection('users'), //                  {UserId}: Email, DisplayName, GoogleSub, Roles[], RoleGrants{role: {GrantedBy, GrantedAt}}, timestamps
   userEmails: db.collection('userEmails'), //        {Email}: UserId (keeps emails unique)
   userGoogleSubs: db.collection('userGoogleSubs'), // {GoogleSub}: UserId (keeps Google ids unique)
-  userProfiles: db.collection('userProfiles'), //    {UserId}: address, Instagram, Phone, PhoneCountry, FavoriteTreat, ShipsInternationally
+  userProfiles: db.collection('userProfiles'), //    {UserId}: address, Instagram, Phone, PhoneCountry, ShipsInternationally, experience and about-you answers (ProfileDoc)
   instagramChecks: db.collection('instagramChecks'), // {CheckId}: UserId, CheckedAt, ExpiresAt, Input (post link), Handle, Result, Strategy
   sessions: db.collection('sessions'), //            {SessionIdHash}: UserId, CreatedAt, ExpiresAt, ...
   loginTokens: db.collection('loginTokens'), //      {TokenId}: Email, LinkTokenHash, CodeHash, Attempts, ExpiresAt, ConsumedAt, CreatedAt
   emailLog: db.collection('emailLog'), //            {EmailId}: UserId, SentAt, Kind, SwapId, Subject, Body, Status
-  swaps: db.collection('swaps'), //                  {SwapId}: Title, Description, dates as 'YYYY-MM-DD', MakersPublishedAt/By, ...
-  swapMembers: db.collection('swapMembers'), //      memberId(): SwapId, UserId, Role, CreatedAt, SkillLevel, PodId, InstagramPublicConfirmed; helper rows: PodIds[], Super?, AddedBy, InviteId
+  swaps: db.collection('swaps'), //                  {SwapId}: Title, Description, dates as 'YYYY-MM-DD', RulesPostUrl, RulesQuestions[{Id, Prompt, Choices, Correct}], MakersPublishedAt/By, ...
+  swapMembers: db.collection('swapMembers'), //      memberId(): SwapId, UserId, Role, CreatedAt, SkillLevel, PodId, InstagramPublicConfirmed, Guardian, Angel, RulesAnswers{questionId: choice}, AgreedToRulesAt; helper rows: PodIds[], Super?, AddedBy, InviteId
   helperInvites: db.collection('helperInvites'), //  {InviteId}: SwapId, Email, PodIds[], Super?, TokenHash, CreatedBy, CreatedAt, ExpiresAt, AcceptedAt, AcceptedBy, RevokedAt
   pods: db.collection('pods'), //                    {PodId}: SwapId, Name, CreatedAt
   assignments: db.collection('assignments'), //      assignmentId(): SwapId, MakerId, RecipientId, CreatedBy, CreatedAt, ConfirmedAt, ShippedAt, Carrier, TrackingNumber
@@ -64,10 +64,12 @@ export async function getMany<T>(
   return out;
 }
 
+/** An error reply. `extra` is sent beside `error`, for pages that show more than the message. */
 export class Problem extends Error {
   constructor(
     message: string,
     public status = 400,
+    public extra: Record<string, unknown> = {},
   ) {
     super(message);
   }
@@ -82,7 +84,7 @@ export async function inTransaction<T>(reply: FastifyReply, work: (tx: Transacti
     return await db.runTransaction(work);
   } catch (err) {
     if (err instanceof Problem) {
-      reply.code(err.status).send({ error: err.message });
+      reply.code(err.status).send({ error: err.message, ...err.extra });
       return undefined;
     }
     throw err;

@@ -7,6 +7,10 @@ export type Swap = {
   shipBy: string;
   signUpOpens: string;
   signUpCloses: string;
+  /** The swap's post with its rules. When set, people tick that they've read it to join. */
+  rulesPostUrl: string | null;
+  /** Only on a single swap's page. `correct` is only sent to people who can edit the swap. */
+  rulesQuestions?: RulesQuestion[];
   /** When the manager published who makes for whom, or null. */
   makersPublishedAt: string | null;
   /** How many have signed up. Only sent to the swap's managers and admins, on swap lists. */
@@ -26,6 +30,65 @@ export const DATE_FIELDS = [
   ['makingDeadline', 'Making deadline'],
   ['shipBy', 'Ship by'],
 ] as const;
+
+/** A multiple-choice question people must answer right to join. Every choice correct means any answer is fine. */
+export type RulesQuestion = { id?: string; prompt: string; choices: string[]; correct?: string[] };
+
+/** A starting point for new swaps (the Galentine's swap). The manager edits the dates. */
+export const DEFAULT_RULES_QUESTIONS: RulesQuestion[] = [
+  {
+    prompt: 'When do you mail your package?',
+    choices: ['February 2', 'February 9', 'February 11', 'February 14'],
+    correct: ['February 11'],
+  },
+  { prompt: 'Can you mail your package early?', choices: ['Yes', 'No'], correct: ['No'] },
+  {
+    prompt: 'When is your check-in post due?',
+    choices: ['February 2', 'February 9', 'February 11', 'February 14'],
+    correct: ['February 2'],
+  },
+  {
+    prompt: 'How long do you have to confirm your partner?',
+    choices: ['12 hours', '24 hours', '48 hours', 'One week'],
+    correct: ['24 hours'],
+  },
+  {
+    prompt: 'Who would you fight: 100 duck-size horses or 1 horse-size duck?',
+    choices: ['100 duck-size horses', '1 horse-size duck'],
+    correct: ['100 duck-size horses', '1 horse-size duck'],
+  },
+];
+
+export const STYLES = [
+  ['modern', 'Modern'],
+  ['scrappy', 'Scrappy'],
+  ['minimal', 'Minimal'],
+  ['bright', 'Bright'],
+  ['low volume', 'Low volume'],
+  ['other', 'Other'],
+] as const;
+export type Style = (typeof STYLES)[number][0];
+
+export type Experience = { otherSwaps: string; comfortableTechniques: boolean; styles: Style[]; styleOther: string | null };
+
+/** What someone told their maker about themselves. */
+export type About = {
+  pinterest: string | null;
+  fabricDesigners: string;
+  patternDesigners: string;
+  favoriteColors: string;
+  favoriteTreat: string;
+  allergies: string;
+  pets: string;
+  sewingMachine: string | null;
+  dislikes: string;
+};
+
+/** As the API sends it, with a link for the Pinterest answer. */
+export type AboutView = About & { pinterestUrl: string | null };
+
+export const styleText = (x: Experience) =>
+  x.styles.map((s) => (s === 'other' ? (x.styleOther ?? 'Other') : STYLES.find(([k]) => k === s)?.[1] ?? s)).join(', ');
 
 export type SignUpStatus = 'upcoming' | 'open' | 'closed';
 
@@ -55,9 +118,15 @@ export type SwapMember = {
   city: string | null;
   /** Formatted for reading, like +1 201 555 0123. */
   phone: string | null;
-  favoriteTreat: string | null;
   /** null for people who joined before we asked. */
   shipsInternationally: boolean | null;
+  experience: Experience | null;
+  about: AboutView | null;
+  /** null for people who joined before we asked. */
+  volunteer: { guardian: boolean; angel: boolean } | null;
+  /** The choice picked for each rules question, by question id. */
+  rulesAnswers: Record<string, string>;
+  agreedToRulesAt: string | null;
   makingFor: Paired[];
   madeBy: Paired[];
   /** The last confirmation reminder this person was sent for this swap. */
@@ -90,6 +159,7 @@ export type MemberFilters = {
   skill?: string;
   needs?: 'maker' | 'recipient' | 'confirmation' | 'shipping';
   ships?: 'yes' | 'no' | 'unknown';
+  volunteer?: 'guardian' | 'angel';
 };
 
 /** How the caller sees a swap's people: a manager sees everything; a helper sees their pods, read-only, without skill. */

@@ -1,7 +1,7 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { signIn } from '../helpers/auth';
 import { uniqueEmail } from '../helpers/mailpit';
-import { checkButton, fillUsAddress, postLink, SIGNUP_EXTRAS, uniqueHandle, US_ADDRESS } from '../helpers/signup';
+import { checkButton, fillAnswers, fillUsAddress, postLink, SIGNUP_EXTRAS, uniqueHandle, US_ADDRESS, yesNo } from '../helpers/signup';
 
 const ADMIN_EMAIL = 'admin@example.test';
 
@@ -140,8 +140,14 @@ test('signing up takes a link to one of your posts, with help for copying it', a
   await expect(page.getByLabel('Street address')).toHaveValue(US_ADDRESS.line1);
   await expect(page.getByLabel('State')).toHaveValue(US_ADDRESS.region);
   await expect(page.getByLabel('Phone number')).toHaveValue('(201) 555-0123');
-  await expect(page.getByLabel('Favorite sweet treat')).toHaveValue(SIGNUP_EXTRAS.favoriteTreat);
-  await expect(page.getByRole('radio', { name: 'Yes' })).toBeChecked();
+  await expect(page.getByLabel('Favorite sweet treats?')).toHaveValue(SIGNUP_EXTRAS.about.favoriteTreat);
+  await expect(page.getByLabel(/participated in other online swaps/)).toHaveValue(SIGNUP_EXTRAS.experience.otherSwaps);
+  await expect(page.getByRole('checkbox', { name: 'Modern' })).toBeChecked();
+  await expect(yesNo(page, 'Are you willing to ship internationally?', 'Yes')).toBeChecked();
+  // Volunteering is asked again for each swap.
+  await expect(yesNo(page, /Swap Guardian/, 'No')).not.toBeChecked();
+  await yesNo(page, /Swap Guardian/, 'Yes').check();
+  await yesNo(page, /Swap Angel/, 'No').check();
   await expect(igInput).toHaveValue(`https://www.instagram.com/p/${handle}/`);
   await expect(page.getByText(`This post belongs to @${handle}, and the account is public.`)).toBeVisible();
   await page.getByRole('button', { name: 'Join this swap' }).click();
@@ -254,7 +260,8 @@ test('the phone, favorite treat and shipping answer are asked for, and shown to 
   await page.getByLabel('State').selectOption(US_ADDRESS.region);
   await page.getByLabel('ZIP code').fill(US_ADDRESS.postalCode);
   await page.getByLabel('Phone number').fill('07400 123456');
-  await page.getByLabel('Favorite sweet treat').fill('Lemon drizzle');
+  await fillAnswers(page);
+  await page.getByLabel('Favorite sweet treats?').fill('Lemon drizzle');
   await page.getByLabel('A link to one of your Instagram posts').fill(postLink(uniqueHandle('contact')));
   await checkButton(page).click();
   await expect(page.getByText(/and the account is public/)).toBeVisible();
@@ -263,7 +270,7 @@ test('the phone, favorite treat and shipping answer are asked for, and shown to 
   const joinButton = page.getByRole('button', { name: 'Join this swap' });
   await joinButton.click();
   await expect(page.getByText("You've joined this swap.")).toHaveCount(0);
-  await page.getByRole('radio', { name: 'No' }).check();
+  await yesNo(page, 'Are you willing to ship internationally?', 'No').check();
   await joinButton.click();
   await expect(page.getByText("You've joined this swap.")).toBeVisible();
 
@@ -277,5 +284,56 @@ test('the phone, favorite treat and shipping answer are asked for, and shown to 
   await expect(admin.getByRole('link', { name: '+44 7400 123456' })).toHaveAttribute('href', 'tel:+447400123456');
   await expect(admin.getByText('Lemon drizzle')).toBeVisible();
 
+  await user.context.close();
+});
+
+test('a wrong rules answer is highlighted until it is changed, and the swap post must be agreed to', async ({ browser }) => {
+  const user = await newSignedInUser(browser, 'rules');
+  const title = `Rules ${Date.now()}`;
+  const res = await admin.request.post('/api/swaps', {
+    data: {
+      title,
+      signUpOpens: day(-1),
+      signUpCloses: day(5),
+      partnersAnnounced: day(7),
+      makingDeadline: day(30),
+      shipBy: day(35),
+      rulesPostUrl: 'https://www.example.com/blog/rules/',
+      rulesQuestions: [
+        { prompt: 'Can you mail your package early?', choices: ['Yes', 'No'], correct: ['No'] },
+        { prompt: 'Who would you fight?', choices: ['100 duck-size horses', '1 horse-size duck'], correct: ['100 duck-size horses', '1 horse-size duck'] },
+      ],
+    },
+  });
+  const swapId = (await res.json()).swap.swapId as string;
+  const { page } = user;
+  await page.goto(`/swaps/${swapId}/join`);
+  await fillUsAddress(page);
+  await page.getByLabel('A link to one of your Instagram posts').fill(postLink(uniqueHandle('rules')));
+  await checkButton(page).click();
+  await expect(page.getByText(/and the account is public/)).toBeVisible();
+
+  const early = page.getByRole('group', { name: 'Can you mail your package early?' });
+  await early.getByRole('radio', { name: 'Yes' }).check();
+  await page.getByRole('group', { name: 'Who would you fight?' }).getByRole('radio', { name: '1 horse-size duck' }).check();
+  await expect(page.getByRole('link', { name: 'swap post' }).first()).toHaveAttribute('href', 'https://www.example.com/blog/rules/');
+  await page.getByRole('checkbox', { name: /agree to all the rules/ }).check();
+  const joinButton = page.getByRole('button', { name: 'Join this swap' });
+  await joinButton.click();
+  await expect(early.getByText("That's not right.")).toBeVisible();
+  await expect(page.getByText(/rules check answers isn't right/)).toBeVisible();
+  // Only the wrong one is marked.
+  await expect(page.getByRole('group', { name: 'Who would you fight?' }).getByText("That's not right.")).toHaveCount(0);
+
+  await early.getByRole('radio', { name: 'No' }).check();
+  await expect(early.getByText("That's not right.")).toHaveCount(0);
+  await joinButton.click();
+  await expect(page.getByText("You've joined this swap.")).toBeVisible();
+
+  // The manager sees the answers.
+  await admin.goto(`/manage/swaps/${swapId}/members`);
+  await admin.getByRole('listitem', { name: user.email }).getByRole('link').first().click();
+  await expect(admin.getByRole('heading', { name: 'Rules check' })).toBeVisible();
+  await expect(admin.getByText('1 horse-size duck')).toBeVisible();
   await user.context.close();
 });

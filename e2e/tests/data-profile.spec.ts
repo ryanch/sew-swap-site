@@ -28,8 +28,9 @@ test("a new person has an empty profile; a passing check saves the post's owner 
     email: user.email,
     address: null,
     phone: null,
-    favoriteTreat: null,
     shipsInternationally: null,
+    experience: null,
+    about: null,
     instagram: null,
   });
 
@@ -127,8 +128,9 @@ test('one profile is shared by every swap: it prefills the next sign-up, and cha
     email: user.email,
     address: home,
     phone: { country: 'US', number: '(201) 555-0123' },
-    favoriteTreat: 'Fudge',
     shipsInternationally: true,
+    experience: SIGNUP_EXTRAS.experience,
+    about: { ...SIGNUP_EXTRAS.about, pinterestUrl: null },
     instagram: { handle, postUrl: `https://www.instagram.com/p/${handle}/`, result: 'public', checkedAt: expect.any(String), current: true },
   });
   expect((await user.api.put(`/api/swaps/${second}/membership`, { data: { address: saved.address, ...SIGNUP_EXTRAS } })).status()).toBe(200);
@@ -179,8 +181,8 @@ test('joining needs a phone number, a favorite treat and an answer about shippin
     [{ phone: { country: 'US', number: '555-0123' } }, /check your phone number/],
     [{ phone: { country: 'US', number: '07400 123456' } }, /check your phone number/],
     [{ phone: '2015550123' }, /enter your phone number/],
-    [{ favoriteTreat: '   ' }, /favorite sweet treat/],
-    [{ favoriteTreat: 'x'.repeat(101) }, /under 100/],
+    [{ about: { ...SIGNUP_EXTRAS.about, favoriteTreat: '   ' } }, /sweet treats/],
+    [{ about: { ...SIGNUP_EXTRAS.about, favoriteTreat: 'x'.repeat(101) } }, /under 100/],
     [{ shipsInternationally: undefined }, /ship internationally/],
     [{ shipsInternationally: 'yes' }, /ship internationally/],
   ];
@@ -192,15 +194,70 @@ test('joining needs a phone number, a favorite treat and an answer about shippin
   expect((await getJson(admin.api, `/api/swaps/${swapId}/members`)).total).toBe(0);
 
   // A UK mobile with +44 works with a US address, and its own country is what's saved.
-  const ok = await join({ phone: { country: 'US', number: '+44 7400 123456' }, favoriteTreat: '  Lemon   drizzle ', shipsInternationally: false });
+  const ok = await join({
+    phone: { country: 'US', number: '+44 7400 123456' },
+    about: { ...SIGNUP_EXTRAS.about, favoriteTreat: '  Lemon   drizzle ' },
+    shipsInternationally: false,
+  });
   expect(ok.status()).toBe(200);
   const saved = await profile(user);
-  expect([saved.phone, saved.favoriteTreat, saved.shipsInternationally]).toEqual([
+  expect([saved.phone, saved.about.favoriteTreat, saved.shipsInternationally]).toEqual([
     { country: 'GB', number: '07400 123456' },
     'Lemon drizzle',
     false,
   ]);
   const { member } = await getJson(admin.api, `/api/swaps/${swapId}/members/${user.userId}`);
-  expect([member.phone, member.favoriteTreat, member.shipsInternationally]).toEqual(['+44 7400 123456', 'Lemon drizzle', false]);
+  expect([member.phone, member.about.favoriteTreat, member.shipsInternationally]).toEqual(['+44 7400 123456', 'Lemon drizzle', false]);
+  await user.api.dispose();
+});
+
+test('joining needs the experience, volunteer and About-you answers; Pinterest and sewing machine are optional', async () => {
+  const user = await newUser('profile-about');
+  const swapId = await createSwap(admin.api, `Profile about ${run}`);
+  await checkInstagram(user.api);
+  const join = (extra: object) =>
+    user.api.put(`/api/swaps/${swapId}/membership`, { data: { address: US_ADDRESS, ...SIGNUP_EXTRAS, ...extra } });
+  const x = SIGNUP_EXTRAS.experience;
+  const a = SIGNUP_EXTRAS.about;
+  const refused: [object, RegExp][] = [
+    [{ experience: undefined }, /other online swaps/],
+    [{ experience: { ...x, otherSwaps: ' ' } }, /other online swaps/],
+    [{ experience: { ...x, comfortableTechniques: 'yes' } }, /binding/],
+    [{ experience: { ...x, styles: [] } }, /at least one style/],
+    [{ experience: { ...x, styles: ['goth'] } }, /isn't one of the styles/],
+    [{ experience: { ...x, styles: ['other'], styleOther: '' } }, /other style/],
+    [{ volunteer: undefined }, /Swap Guardian/],
+    [{ volunteer: { guardian: true } }, /Swap Angel/],
+    [{ about: undefined }, /fabric designers/],
+    [{ about: { ...a, pets: '' } }, /pets/],
+    [{ about: { ...a, dislikes: 'x'.repeat(301) } }, /under 300/],
+    [{ about: { ...a, pinterest: 'https://evil.example/board' } }, /Pinterest/],
+  ];
+  for (const [extra, message] of refused) {
+    const res = await join(extra);
+    expect(res.status(), JSON.stringify(extra)).toBe(400);
+    expect((await res.json()).error).toMatch(message);
+  }
+  expect((await getJson(admin.api, `/api/swaps/${swapId}/members`)).total).toBe(0);
+
+  const ok = await join({
+    experience: { ...x, styles: ['other', 'bright'], styleOther: 'Cottagecore' },
+    about: { ...a, pinterest: '@quilt_fan', sewingMachine: 'Bernina 350' },
+    volunteer: { guardian: true, angel: false },
+  });
+  expect(ok.status()).toBe(200);
+  const saved = await profile(user);
+  // Styles keep the page's order; volunteering is per swap, so the profile doesn't have it.
+  expect(saved.experience).toEqual({ ...x, styles: ['bright', 'other'], styleOther: 'Cottagecore' });
+  expect(saved.about).toEqual({ ...a, pinterest: 'quilt_fan', pinterestUrl: 'https://www.pinterest.com/quilt_fan/', sewingMachine: 'Bernina 350' });
+  const { member } = await getJson(admin.api, `/api/swaps/${swapId}/members/${user.userId}`);
+  expect(member.volunteer).toEqual({ guardian: true, angel: false });
+  expect(member.about.sewingMachine).toBe('Bernina 350');
+
+  // Managers can list the volunteers.
+  const ids = async (q: string) => (await getJson(admin.api, `/api/swaps/${swapId}/members?${q}`)).members.map((m: { userId: string }) => m.userId);
+  expect(await ids('volunteer=guardian')).toEqual([user.userId]);
+  expect(await ids('volunteer=angel')).toEqual([]);
+  expect((await admin.api.get(`/api/swaps/${swapId}/members?volunteer=boss`)).status()).toBe(400);
   await user.api.dispose();
 });

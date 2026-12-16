@@ -1,10 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
-import { DATE_FIELDS, type Swap } from '../swaps/swaps';
+import { fromEdit, RulesEditor, toEdit, type EditQuestion } from '../swaps/RulesEditor';
+import { DATE_FIELDS, DEFAULT_RULES_QUESTIONS, type Swap } from '../swaps/swaps';
 
-// Only the fields the form edits: the API refuses any others.
-type Form = Omit<Swap, 'swapId' | 'makersPublishedAt' | 'swapperCount'>;
+// Only the fields the form edits: the API refuses any others. The rules questions are kept apart while editing.
+type Form = Omit<Swap, 'swapId' | 'makersPublishedAt' | 'swapperCount' | 'rulesQuestions'>;
 const EMPTY: Form = {
   title: '',
   description: '',
@@ -13,6 +14,7 @@ const EMPTY: Form = {
   shipBy: '',
   signUpOpens: '',
   signUpCloses: '',
+  rulesPostUrl: '',
 };
 
 /** One form for creating (/manage/swaps/new) and editing (/manage/swaps/:swapId/edit). */
@@ -20,6 +22,8 @@ export default function SwapFormPage() {
   const { swapId } = useParams();
   const navigate = useNavigate();
   const [form, setForm] = useState<Form>(EMPTY);
+  // New swaps start with the sample questions to edit.
+  const [questions, setQuestions] = useState<EditQuestion[]>(() => (swapId ? [] : toEdit(DEFAULT_RULES_QUESTIONS)));
   const [loading, setLoading] = useState(!!swapId);
   const [canEdit, setCanEdit] = useState(true);
   // Super helpers can edit a swap but not delete it.
@@ -36,9 +40,10 @@ export default function SwapFormPage() {
     // A load that finishes after cleanup (StrictMode runs effects twice) must not overwrite what was typed.
     let stale = false;
     api<{ swap: Swap; canEdit: boolean; canDelete: boolean }>(`/api/swaps/${swapId}`)
-      .then(({ swap: { swapId: _id, makersPublishedAt: publishedAt, swapperCount: _count, ...rest }, canEdit, canDelete }) => {
+      .then(({ swap: { swapId: _id, makersPublishedAt: publishedAt, swapperCount: _count, rulesQuestions, ...rest }, canEdit, canDelete }) => {
         if (stale) return;
-        setForm(rest);
+        setForm({ ...rest, rulesPostUrl: rest.rulesPostUrl ?? '' });
+        setQuestions(toEdit(rulesQuestions ?? []));
         setSavedTitle(rest.title);
         setPublished(!!publishedAt);
         setCanEdit(canEdit);
@@ -60,7 +65,7 @@ export default function SwapFormPage() {
     try {
       const res = await api<{ swap: Swap }>(swapId ? `/api/swaps/${swapId}` : '/api/swaps', {
         method: swapId ? 'PUT' : 'POST',
-        body: form,
+        body: { ...form, rulesQuestions: fromEdit(questions) },
       });
       navigate(`/swaps/${res.swap.swapId}`);
     } catch (err) {
@@ -118,6 +123,29 @@ export default function SwapFormPage() {
             <input id={key} type="date" required value={form[key]} onChange={(e) => set(key)(e.target.value)} />
           </div>
         ))}
+        <fieldset className="stack">
+          <legend>Rules check</legend>
+          <p className="muted small">
+            People must answer these right to join. If they pick a wrong answer, we'll ask them to check the swap post and
+            change it.
+          </p>
+          <div>
+            <label htmlFor="rulesPostUrl">Link to the swap post with the rules</label>
+            <p className="muted small" id="rules-post-hint">
+              If you add one, people must tick "I've read the swap post and agree to all the rules" to join.
+            </p>
+            <input
+              id="rulesPostUrl"
+              type="url"
+              maxLength={500}
+              aria-describedby="rules-post-hint"
+              placeholder="https://"
+              value={form.rulesPostUrl ?? ''}
+              onChange={(e) => set('rulesPostUrl')(e.target.value)}
+            />
+          </div>
+          <RulesEditor questions={questions} onChange={setQuestions} />
+        </fieldset>
         {error && (
           <p className="error" role="alert">
             {error}

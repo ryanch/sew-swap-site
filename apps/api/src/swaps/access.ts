@@ -2,6 +2,7 @@ import type { Timestamp } from '@google-cloud/firestore';
 import type { AuthUser } from '../auth/users';
 import { hasRole } from '../auth/roles';
 import { col, db, memberId, toIso } from '../db/firestore';
+import type { RulesQuestionDoc } from './rules';
 
 /** The `swaps/{SwapId}` doc. Dates are stored as YYYY-MM-DD strings, which is what the API sends. */
 export type SwapDoc = {
@@ -13,6 +14,9 @@ export type SwapDoc = {
   ShipBy: string;
   SignUpOpens: string;
   SignUpCloses: string;
+  /** The swap's post with its rules. When set, people must agree to them to join. */
+  RulesPostUrl?: string | null;
+  RulesQuestions?: RulesQuestionDoc[];
   MakersPublishedAt: Timestamp | null;
   MakersPublishedBy: string | null;
   CreatedBy: string;
@@ -30,6 +34,7 @@ export function toSwap(doc: SwapDoc) {
     shipBy: doc.ShipBy,
     signUpOpens: doc.SignUpOpens,
     signUpCloses: doc.SignUpCloses,
+    rulesPostUrl: doc.RulesPostUrl ?? null,
     // Until then, nobody but the swap's managers can see who makes for whom.
     makersPublishedAt: toIso(doc.MakersPublishedAt),
   };
@@ -41,9 +46,14 @@ export function bySignUpOpens(a: SwapDoc, b: SwapDoc) {
   return a.Title < b.Title ? -1 : a.Title > b.Title ? 1 : 0;
 }
 
-export async function getSwap(swapId: string) {
+export async function getSwapDoc(swapId: string) {
   const snap = await col.swaps.doc(swapId).get();
-  return snap.exists ? toSwap(snap.data() as SwapDoc) : null;
+  return snap.exists ? (snap.data() as SwapDoc) : null;
+}
+
+export async function getSwap(swapId: string) {
+  const doc = await getSwapDoc(swapId);
+  return doc ? toSwap(doc) : null;
 }
 
 /**

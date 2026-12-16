@@ -186,7 +186,11 @@ dl.details dd { margin: 0; overflow-wrap: anywhere; }
   border: 2px solid var(--border); border-radius: var(--radius); background: var(--paper); cursor: pointer; margin: 0;
 }
 .choices label.choice:has(input:checked) { border-color: var(--teal); background: var(--teal-pale); }
-.choices input[type="radio"] { display: inline-block; width: 1.3em; height: 1.3em; margin: 0; }
+.choices input[type="radio"], .choices input[type="checkbox"] { display: inline-block; width: 1.3em; height: 1.3em; margin: 0; }
+/* A question answered wrong (the rules check) stands out until it's changed. */
+fieldset.plain.warning { background: var(--gold-pale); border: 2px solid var(--gold); border-left-width: 8px; padding: 14px 18px; }
+fieldset.plain.warning legend { float: left; width: 100%; }
+fieldset.plain.warning legend + * { clear: both; }
 .phone-row { display: flex; gap: 8px; flex-wrap: wrap; }
 .phone-row select { flex: 0 1 16em; min-width: 0; }
 .phone-row input { flex: 1 1 12em; min-width: 0; }

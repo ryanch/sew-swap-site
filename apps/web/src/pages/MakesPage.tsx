@@ -2,13 +2,14 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import type { Address } from '../swaps/address';
+import { AboutDetails } from '../swaps/AboutDetails';
 import { MailingAddress } from '../swaps/MailingAddress';
 import { TrackingLink } from '../swaps/manage';
-import { CARRIERS, formatDate, formatTimestamp, guessCarrier, instagramUrl, type Shipment } from '../swaps/swaps';
+import { CARRIERS, formatDate, formatTimestamp, guessCarrier, instagramUrl, type AboutView, type Shipment } from '../swaps/swaps';
 
 export type Make = {
   swap: { swapId: string; title: string; shipBy: string };
-  recipient: { userId: string; name: string; instagramHandle: string | null; address: Address | null; favoriteTreat: string | null };
+  recipient: { userId: string; name: string; instagramHandle: string | null; address: Address | null; about: AboutView | null };
   confirmedAt: string | null;
   shipped: Shipment | null;
 };
@@ -139,10 +140,11 @@ function MakeCard({ make, onConfirmed }: { make: Make; onConfirmed: () => void }
           <MailingAddress address={recipient.address} />
         </div>
       )}
-      {recipient.favoriteTreat && (
-        <p>
-          Favorite sweet treat: <strong>{recipient.favoriteTreat}</strong>
-        </p>
+      {recipient.about && (
+        <section>
+          <h3>About {recipient.name}</h3>
+          <AboutDetails about={recipient.about} />
+        </section>
       )}
       <p>
         Ship by: <strong>{formatDate(swap.shipBy)}</strong>

@@ -73,6 +73,17 @@ test('swap managers create and edit swaps, and users browse them', async ({ brow
   await mgr.page.getByRole('button', { name: 'Create swap' }).click();
   await expect(mgr.page.getByRole('heading', { name: title })).toBeVisible();
   const swapId = mgr.page.url().split('/').pop()!;
+  // New swaps start with the sample rules questions, and no swap post.
+  const created = (await (await mgr.page.request.get(`/api/swaps/${swapId}`)).json()).swap;
+  expect(created.rulesPostUrl).toBeNull();
+  expect(created.rulesQuestions.map((q: { prompt: string }) => q.prompt)).toEqual([
+    'When do you mail your package?',
+    'Can you mail your package early?',
+    'When is your check-in post due?',
+    'How long do you have to confirm your partner?',
+    'Who would you fight: 100 duck-size horses or 1 horse-size duck?',
+  ]);
+  expect(created.rulesQuestions[1].correct).toEqual(['No']);
 
   // A regular user browses to it and sees no Join button (sign-up hasn't opened) and no Edit link.
   await plain.page.goto('/');
@@ -89,9 +100,24 @@ test('swap managers create and edit swaps, and users browse them', async ({ brow
   await mgr.page.getByRole('link', { name: 'Edit this swap' }).click();
   await mgr.page.getByLabel('Title').fill(`${title} (updated)`);
   await mgr.page.getByLabel('Ship by').fill('2099-12-20');
+  // Add the swap post, drop the last question and change the right answer to the first.
+  await mgr.page.getByLabel('Link to the swap post with the rules').fill('https://www.example.com/blog/spring-swap/');
+  await mgr.page.getByRole('button', { name: 'Remove question 5' }).click();
+  const first = mgr.page.getByRole('group', { name: 'Rules question 1' });
+  await first.getByLabel('Question 1 answer 1').fill('February 3');
+  await first.getByLabel('Answer 1 is right').check();
+  await first.getByLabel('Answer 3 is right').uncheck();
   await mgr.page.getByRole('button', { name: 'Save changes' }).click();
   await expect(mgr.page.getByRole('heading', { name: `${title} (updated)` })).toBeVisible();
   await expect(mgr.page.getByText('December 20, 2099')).toBeVisible();
+  const edited = (await (await mgr.page.request.get(`/api/swaps/${swapId}`)).json()).swap;
+  expect(edited.rulesPostUrl).toBe('https://www.example.com/blog/spring-swap/');
+  expect(edited.rulesQuestions).toHaveLength(4);
+  expect(edited.rulesQuestions[0]).toMatchObject({
+    id: created.rulesQuestions[0].id,
+    choices: ['February 3', 'February 9', 'February 11', 'February 14'],
+    correct: ['February 3'],
+  });
 
   // Appears under "My swaps".
   await mgr.page.goto('/manage/swaps');

@@ -2,9 +2,21 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../api';
 import type { Address } from '../swaps/address';
+import { AboutDetails } from '../swaps/AboutDetails';
 import { MailingAddress } from '../swaps/MailingAddress';
 import { InstagramLink, memberPath, PersonPicker, podPath, SkillSelect, TrackingLink } from '../swaps/manage';
-import { formatTimestamp, MAX_RECIPIENTS, type Access, type Paired, type Person, type Pod, type SwapMember } from '../swaps/swaps';
+import {
+  formatTimestamp,
+  MAX_RECIPIENTS,
+  styleText,
+  type Access,
+  type Paired,
+  type Person,
+  type Pod,
+  type RulesQuestion,
+  type Swap,
+  type SwapMember,
+} from '../swaps/swaps';
 
 type Detail = SwapMember & { address: Address | null };
 
@@ -18,6 +30,8 @@ export default function SwapMemberPage() {
   const [access, setAccess] = useState<Access | null>(null);
   const helper = access?.role === 'helper';
   const [pods, setPods] = useState<Pod[]>([]);
+  // For the rules check prompts.
+  const [questions, setQuestions] = useState<RulesQuestion[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -34,6 +48,9 @@ export default function SwapMemberPage() {
     load();
     api<{ pods: Pod[] }>(`/api/swaps/${swapId}/pods`)
       .then((r) => setPods(r.pods))
+      .catch(() => {});
+    api<{ swap: Swap }>(`/api/swaps/${swapId}`)
+      .then((r) => setQuestions(r.swap.rulesQuestions ?? []))
       .catch(() => {});
   }, [swapId, userId]);
 
@@ -97,16 +114,57 @@ export default function SwapMemberPage() {
             </section>
           )}
           <section>
-            <h2>Contact and preferences</h2>
+            <h2>Contact and shipping</h2>
             <dl className="details">
               <dt>Phone</dt>
               <dd>{member.phone ? <a href={`tel:${member.phone.replace(/\s+/g, '')}`}>{member.phone}</a> : 'Not given'}</dd>
-              <dt>Favorite sweet treat</dt>
-              <dd>{member.favoriteTreat ?? 'Not given'}</dd>
               <dt>Willing to ship internationally</dt>
-              <dd>{member.shipsInternationally === null ? 'Not answered' : member.shipsInternationally ? 'Yes' : 'No'}</dd>
+              <dd>{yesNo(member.shipsInternationally)}</dd>
             </dl>
           </section>
+          <section>
+            <h2>Experience</h2>
+            {member.experience ? (
+              <dl className="details">
+                <dt>Other online swaps</dt>
+                <dd>{member.experience.otherSwaps}</dd>
+                <dt>Comfortable with binding, FPP and EPP</dt>
+                <dd>{yesNo(member.experience.comfortableTechniques)}</dd>
+                <dt>Style</dt>
+                <dd>{styleText(member.experience)}</dd>
+              </dl>
+            ) : (
+              <p className="muted">Not answered (they joined before we asked).</p>
+            )}
+          </section>
+          <section>
+            <h2>Volunteers</h2>
+            <dl className="details">
+              <dt>Swap Guardian</dt>
+              <dd>{yesNo(member.volunteer?.guardian ?? null)}</dd>
+              <dt>Swap Angel</dt>
+              <dd>{yesNo(member.volunteer?.angel ?? null)}</dd>
+            </dl>
+          </section>
+          <section>
+            <h2>About them, for their maker</h2>
+            {member.about ? <AboutDetails about={member.about} /> : <p className="muted">Not answered (they joined before we asked).</p>}
+          </section>
+          {(questions.length > 0 || member.agreedToRulesAt) && (
+            <section>
+              <h2>Rules check</h2>
+              <dl className="details">
+                {questions.map((q) => (
+                  <div key={q.id} style={{ display: 'contents' }}>
+                    <dt>{q.prompt}</dt>
+                    <dd>{member.rulesAnswers[q.id!] ?? <span className="muted">Not answered</span>}</dd>
+                  </div>
+                ))}
+                <dt>Agreed to the rules</dt>
+                <dd>{member.agreedToRulesAt ? formatTimestamp(member.agreedToRulesAt) : 'No'}</dd>
+              </dl>
+            </section>
+          )}
 
           <section className="stack">
             <h2>Making for</h2>
@@ -231,4 +289,9 @@ function PairList({
       ))}
     </ul>
   );
+}
+
+/** A yes/no answer, or "Not answered" for people who joined before we asked. */
+function yesNo(v: boolean | null) {
+  return v === null ? 'Not answered' : v ? 'Yes' : 'No';
 }

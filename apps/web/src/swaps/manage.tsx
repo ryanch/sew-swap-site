@@ -204,6 +204,8 @@ export function MemberRow({
           {place && ` · ${place}`}
         </div>
         {member.shipsInternationally === false && <span className="badge">Won't ship abroad</span>}
+        {member.volunteer?.guardian && <span className="badge">Guardian volunteer</span>}
+        {member.volunteer?.angel && <span className="badge">Angel volunteer</span>}
       </div>
       <div className="member-tools">
         <InstagramLink handle={member.instagramHandle} confirmed={member.instagramConfirmed} />
