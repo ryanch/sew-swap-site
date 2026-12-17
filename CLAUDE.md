@@ -111,5 +111,11 @@ Node isn't installed on the host, so run npm inside containers. If docker can't 
 - **Super helpers** are helper rows with `Super: true` (invited with `{ super: true }` and no pods, or promoted/demoted with `PUT …/helpers/:userId { super }`; demoting needs pods). `canManage` and `swapAccess` treat them as managers, so they can do everything, including managing helpers, except delete the swap (`canDelete`: admins and `manager` rows only). They're listed under `owned` in `/api/me/swaps`, not `helping`, and like a manager who joins, they can see who makes for them. A super invite accepted by an existing helper promotes them; a regular one never demotes.
 - In the web app, helpers get "Manage my pods" on the home page (`/my-pods`, then `/my-pods/:swapId`). The manager pages render read-only when the API returns `access.role === 'helper'`.
 
+## Progress post (done)
+- The making deadline is shown as "Progress post". `Swaps.ProgressPostDirections` (optional, ≤ 5000) is set on the swap form and shown on the swap page to everyone.
+- `POST /api/jobs/progress-post-reminders` (`routes/jobs.ts`, `jobs/progressPosts.ts`) emails `progress_post` to everyone making for someone (an `Assignments` row as maker, published or not) in swaps whose `MakingDeadline` is `todayUtc()`, with the directions and `RulesPostUrl` (or the swap page). It sets `Swaps.ProgressPostEmailedAt`, which managers see on the swap page.
+- Cloud Scheduler calls it daily at 16:00 UTC (`deploy.sh` makes the job and the `sew-swap-scheduler` service account) with an OIDC token: the API checks it against `JOBS_INVOKER_EMAIL` and audience `${APP_BASE_URL}/api/jobs`. Signed-in admins can run it too (e2e does; also how to redo a missed day, but only on that day).
+- It's safe to run twice: `sendUserMailOnce` claims a fixed `emailLog` id (`progress_{swapId}_{userId}`) in a transaction, so nobody gets it twice and only `failed` sends are retried. Any failure answers 500, so the scheduler retries.
+
 ## Next
 - Partner pairings (partners see each other's shared info).

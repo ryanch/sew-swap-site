@@ -5,7 +5,7 @@ import { fromEdit, RulesEditor, toEdit, type EditQuestion } from '../swaps/Rules
 import { DATE_FIELDS, DEFAULT_RULES_QUESTIONS, type Swap } from '../swaps/swaps';
 
 // Only the fields the form edits: the API refuses any others. The rules questions are kept apart while editing.
-type Form = Omit<Swap, 'swapId' | 'makersPublishedAt' | 'swapperCount' | 'rulesQuestions'>;
+type Form = Omit<Swap, 'swapId' | 'makersPublishedAt' | 'swapperCount' | 'rulesQuestions' | 'progressPostEmailedAt'>;
 const EMPTY: Form = {
   title: '',
   description: '',
@@ -15,6 +15,7 @@ const EMPTY: Form = {
   signUpOpens: '',
   signUpCloses: '',
   rulesPostUrl: '',
+  progressPostDirections: '',
 };
 
 /** One form for creating (/manage/swaps/new) and editing (/manage/swaps/:swapId/edit). */
@@ -40,7 +41,7 @@ export default function SwapFormPage() {
     // A load that finishes after cleanup (StrictMode runs effects twice) must not overwrite what was typed.
     let stale = false;
     api<{ swap: Swap; canEdit: boolean; canDelete: boolean }>(`/api/swaps/${swapId}`)
-      .then(({ swap: { swapId: _id, makersPublishedAt: publishedAt, swapperCount: _count, rulesQuestions, ...rest }, canEdit, canDelete }) => {
+      .then(({ swap: { swapId: _id, makersPublishedAt: publishedAt, swapperCount: _count, rulesQuestions, progressPostEmailedAt: _emailed, ...rest }, canEdit, canDelete }) => {
         if (stale) return;
         setForm({ ...rest, rulesPostUrl: rest.rulesPostUrl ?? '' });
         setQuestions(toEdit(rulesQuestions ?? []));
@@ -123,6 +124,21 @@ export default function SwapFormPage() {
             <input id={key} type="date" required value={form[key]} onChange={(e) => set(key)(e.target.value)} />
           </div>
         ))}
+        <div>
+          <label htmlFor="progressPostDirections">Progress post directions</label>
+          <p className="muted small" id="progress-post-hint">
+            Shown on the swap page. On the progress post day, we email these to everyone who is making for someone.
+          </p>
+          <textarea
+            id="progressPostDirections"
+            rows={4}
+            maxLength={5000}
+            aria-describedby="progress-post-hint"
+            placeholder="For example: Post a photo of your fabric pull on Instagram and tag it #ourswap."
+            value={form.progressPostDirections}
+            onChange={(e) => set('progressPostDirections')(e.target.value)}
+          />
+        </div>
         <fieldset className="stack">
           <legend>Rules check</legend>
           <p className="muted small">

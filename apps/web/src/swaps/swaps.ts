@@ -9,6 +9,10 @@ export type Swap = {
   signUpCloses: string;
   /** The swap's post with its rules. When set, people tick that they've read it to join. */
   rulesPostUrl: string | null;
+  /** What to put in the progress post (due on makingDeadline). Makers are emailed it that day. May be empty. */
+  progressPostDirections: string;
+  /** When the progress post reminders went out, or null. */
+  progressPostEmailedAt: string | null;
   /** Only on a single swap's page. `correct` is only sent to people who can edit the swap. */
   rulesQuestions?: RulesQuestion[];
   /** When the manager published who makes for whom, or null. */

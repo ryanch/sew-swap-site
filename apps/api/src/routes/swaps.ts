@@ -41,6 +41,7 @@ type SwapBody = {
   signUpCloses: string;
   rulesPostUrl?: string | null;
   rulesQuestions?: unknown;
+  progressPostDirections?: string;
 };
 
 const dateField = { type: 'string', format: 'date' } as const;
@@ -59,6 +60,7 @@ const swapBodySchema = {
     rulesPostUrl: { type: ['string', 'null'], maxLength: 500 },
     // Checked by validateRulesQuestions.
     rulesQuestions: { type: 'array', maxItems: 50 },
+    progressPostDirections: { type: 'string', maxLength: 5000 },
   },
 } as const;
 
@@ -95,6 +97,7 @@ function columns(body: SwapBody) {
     ShipBy: body.shipBy,
     SignUpOpens: body.signUpOpens,
     SignUpCloses: body.signUpCloses,
+    ProgressPostDirections: (body.progressPostDirections ?? '').trim(),
   };
 }
 

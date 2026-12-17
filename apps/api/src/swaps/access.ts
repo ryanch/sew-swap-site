@@ -17,6 +17,10 @@ export type SwapDoc = {
   /** The swap's post with its rules. When set, people must agree to them to join. */
   RulesPostUrl?: string | null;
   RulesQuestions?: RulesQuestionDoc[];
+  /** What to put in the progress post (due on MakingDeadline). Emailed to makers that day. */
+  ProgressPostDirections?: string;
+  /** When the progress post reminders last went out (set by jobs/progressPosts.ts). */
+  ProgressPostEmailedAt?: Timestamp | null;
   MakersPublishedAt: Timestamp | null;
   MakersPublishedBy: string | null;
   CreatedBy: string;
@@ -35,6 +39,8 @@ export function toSwap(doc: SwapDoc) {
     signUpOpens: doc.SignUpOpens,
     signUpCloses: doc.SignUpCloses,
     rulesPostUrl: doc.RulesPostUrl ?? null,
+    progressPostDirections: doc.ProgressPostDirections ?? '',
+    progressPostEmailedAt: toIso(doc.ProgressPostEmailedAt),
     // Until then, nobody but the swap's managers can see who makes for whom.
     makersPublishedAt: toIso(doc.MakersPublishedAt),
   };
