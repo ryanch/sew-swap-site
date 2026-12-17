@@ -14,6 +14,8 @@ import { bySignUpOpens, canDelete, canManage, getSwap, getSwapDoc, isSuper, swap
 import { aboutColumns, experienceColumns, validateAbout, validateExperience } from '../profile/about';
 import { gradeRules, rulesView, validateRulesQuestions } from '../swaps/rules';
 import { addressColumns, extraColumns, validateShips } from './profile';
+import { sendUserMail } from '../email/mailer';
+import { signupReceivedEmail } from '../email/templates';
 
 type JoinBody =
   | {
@@ -288,6 +290,7 @@ export async function swapRoutes(app: FastifyInstance) {
         if (existing.exists) {
           // Joining again keeps the original join time, skill and pod.
           tx.update(memberRef, answers);
+          return { swap, isNew: false };
         } else {
           tx.create(memberRef, {
             SwapId: swapId,
@@ -299,9 +302,20 @@ export async function swapRoutes(app: FastifyInstance) {
             CreatedAt: now(),
           });
         }
-        return true;
+        return { swap, isNew: true };
       });
       if (!joined) return reply;
+      // Only a first sign-up gets the email, not a change to the answers. Sent before the reply
+      // (Cloud Run throttles CPU after it); a failed send never fails the sign-up.
+      if (joined.isNew) {
+        const email = signupReceivedEmail(
+          { swapId, title: joined.swap.Title, signUpCloses: joined.swap.SignUpCloses, partnersAnnounced: joined.swap.PartnersAnnounced },
+          config.appBaseUrl,
+        );
+        await sendUserMail({ userId, email: req.user!.email }, 'signup_received', swapId, email).catch((err) =>
+          req.log.error({ err, userId, swapId }, 'Could not send the sign-up email'),
+        );
+      }
       return { joined: true };
     },
   );

@@ -131,5 +131,5 @@ export async function joinThroughPage(page: Page, swapId: string) {
   await checkButton(page).click();
   await expect(page.getByText(/and the account is public/)).toBeVisible();
   await page.getByRole('button', { name: 'Join this swap' }).click();
-  await expect(page.getByText("You've joined this swap.")).toBeVisible();
+  await expect(page.getByText("We've received your sign-up.")).toBeVisible();
 }

@@ -95,7 +95,7 @@ export default function SwapDetailPage() {
             </dl>
             {data.membership ? (
               <>
-                <p>You've joined this swap.</p>
+                <p>We've received your sign-up. The organizer will review it.</p>
                 {data.swap.makersPublishedAt && (
                   <p>
                     <Link className="button" to="/makes">

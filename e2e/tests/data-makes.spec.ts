@@ -209,14 +209,22 @@ test('the email log shows each person only their own sent emails, newest first',
     ['package_shipped', late],
     ['package_shipped', late],
     ['makers_published', late],
+    ['signup_received', late],
   ]);
   expect(await kinds(maker)).toEqual([
     ['ship_reminder', early],
     ['ship_reminder', late],
     ['makers_published', early],
     ['makers_published', late],
+    ['signup_received', unpublished],
+    ['signup_received', early],
+    ['signup_received', late],
   ]);
-  expect(await emails(zed)).toEqual([]);
+  // Zed has only the sign-up emails: nothing goes out for an unpublished swap.
+  expect(await kinds(zed)).toEqual([
+    ['signup_received', unpublished],
+    ['signup_received', late],
+  ]);
 
   const log = await emails(abe);
   const times = log.map((e) => e.sentAt);
@@ -241,7 +249,7 @@ test('emails sent within the same second are still newest first', async () => {
   await publish(swapId);
   await remind(swapId, [a]);
   await remind(swapId, [a], 'ship');
-  expect((await emails(a)).map((e) => e.kind)).toEqual(['ship_reminder', 'confirm_reminder', 'makers_published']);
+  expect((await emails(a)).map((e) => e.kind)).toEqual(['ship_reminder', 'confirm_reminder', 'makers_published', 'signup_received']);
   await a.api.dispose();
 });
 
@@ -266,4 +274,24 @@ test('leaving after publishing takes the pairing off the maker\'s list', async (
   expect((await getJson(cy.api, '/api/me/makes')).makes).toEqual([]);
   const s = await summary(early);
   expect([s.participants, s.pairings, s.makers]).toEqual([1, 0, 0]);
+});
+
+// Signing up sends one "we received your sign-up" email. Changing the answers doesn't send another.
+test('a first sign-up gets one email, and changing it sends none', async () => {
+  const swapId = await createSwap(admin.api, `Signup email ${run}`);
+  const p = await newMember('makessignup', swapId, { ...US_ADDRESS, ...nameFields(`Signup ${run}`) });
+  const log = await emails(p);
+  expect(log.map((e) => [e.kind, e.swapId])).toEqual([['signup_received', swapId]]);
+  expect(log[0].subject).toBe(`Signup email ${run}: we received your sign-up`);
+  expect(log[0].body).toContain("doesn't mean you're in the swap yet");
+  expect(log[0].body).toContain(`/swaps/${swapId}`);
+
+  await join(p, swapId, { ...US_ADDRESS, ...nameFields(`Signup ${run}`) }, { checked: true });
+  expect(await emails(p)).toHaveLength(1);
+
+  // Leaving and signing up again is a new sign-up.
+  expect((await p.api.delete(`/api/swaps/${swapId}/membership`)).status()).toBe(204);
+  await join(p, swapId, { ...US_ADDRESS, ...nameFields(`Signup ${run}`) }, { checked: true });
+  expect((await emails(p)).filter((e) => e.kind === 'signup_received')).toHaveLength(2);
+  await p.api.dispose();
 });
