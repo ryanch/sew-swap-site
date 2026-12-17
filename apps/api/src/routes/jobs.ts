@@ -3,6 +3,7 @@ import { OAuth2Client } from 'google-auth-library';
 import { hasRole } from '../auth/roles';
 import { config } from '../config';
 import { sendProgressPostReminders } from '../jobs/progressPosts';
+import { sendShipDayReminders } from '../jobs/shipReminders';
 
 // Scheduled jobs. Cloud Scheduler calls them with a Google-signed OIDC token for the scheduler's
 // service account (JOBS_INVOKER_EMAIL, with audience config.jobs.audience; see deploy.sh). Signed-in
@@ -25,12 +26,18 @@ async function isScheduler(req: FastifyRequest) {
 }
 
 export async function jobRoutes(app: FastifyInstance) {
-  app.post('/api/jobs/progress-post-reminders', async (req, reply) => {
-    const admin = req.user && hasRole(req.user, 'admin');
-    if (!admin && !(await isScheduler(req))) return reply.code(403).send({ error: 'forbidden' });
-    const result = await sendProgressPostReminders(req.log);
-    // A failure answers 500 so Cloud Scheduler retries; people already emailed are skipped.
-    if (result.swaps.some((s) => s.failed > 0)) reply.code(500);
-    return result;
-  });
+  const jobs = {
+    'progress-post-reminders': sendProgressPostReminders,
+    'ship-reminders': sendShipDayReminders,
+  };
+  for (const [name, run] of Object.entries(jobs)) {
+    app.post(`/api/jobs/${name}`, async (req, reply) => {
+      const admin = req.user && hasRole(req.user, 'admin');
+      if (!admin && !(await isScheduler(req))) return reply.code(403).send({ error: 'forbidden' });
+      const result = await run(req.log);
+      // A failure answers 500 so Cloud Scheduler retries; people already emailed are skipped.
+      if (result.swaps.some((s) => s.failed > 0)) reply.code(500);
+      return result;
+    });
+  }
 }

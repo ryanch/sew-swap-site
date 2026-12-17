@@ -144,7 +144,7 @@ export async function makeRoutes(app: FastifyInstance) {
 
   // Reminds makers who still have someone to confirm (`kind: 'confirm'`, the default) or a package
   // to ship (`kind: 'ship'`). Skips anyone sent the same reminder in the last day, so sending the
-  // same batch twice doesn't email people twice. The manager decides when; nothing waits for ShipBy.
+  // same batch twice doesn't email people twice. The manager decides when; jobs/shipReminders.ts also sends one on the ShipBy day.
   app.post<{ Params: { swapId: string }; Body: { userIds: string[]; kind?: keyof typeof REMINDERS } }>(
     '/api/swaps/:swapId/reminders',
     {

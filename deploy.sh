@@ -151,19 +151,21 @@ gcloud run deploy "$API" --source apps/api --region "$REGION" --service-account 
 API_URL=$(gcloud run services describe "$API" --region "$REGION" --format='value(status.url)')
 
 step "Daily jobs (Cloud Scheduler)"
-# Progress post reminders: emails makers on the swap's progress post day. 16:00 UTC is 8am Pacific
-# and still the same date across the US. Retries are safe: nobody is emailed twice.
-JOB=progress-post-reminders
-JOB_ARGS=(--location "$REGION" --schedule "0 16 * * *" --time-zone UTC
-  --uri "$API_URL/api/jobs/progress-post-reminders" --http-method POST --message-body '{}'
-  --oidc-service-account-email "$SCHED_SA" --oidc-token-audience "$APP_BASE_URL/api/jobs"
-  --attempt-deadline 10m --max-retry-attempts 3 --min-backoff 5m)
-if gcloud scheduler jobs describe "$JOB" --location "$REGION" >/dev/null 2>&1; then
-  gcloud scheduler jobs update http "$JOB" "${JOB_ARGS[@]}" --update-headers Content-Type=application/json >/dev/null
-else
-  retry gcloud scheduler jobs create http "$JOB" "${JOB_ARGS[@]}" --headers Content-Type=application/json >/dev/null
-fi
-echo "Progress post reminders run daily at 16:00 UTC."
+# progress-post-reminders emails makers on the swap's progress post day; ship-reminders emails makers
+# who haven't marked their package shipped on the ship-by day. 16:00 UTC is 8am Pacific and still
+# the same date across the US. Retries are safe: nobody is emailed twice.
+for JOB in progress-post-reminders ship-reminders; do
+  JOB_ARGS=(--location "$REGION" --schedule "0 16 * * *" --time-zone UTC
+    --uri "$API_URL/api/jobs/$JOB" --http-method POST --message-body '{}'
+    --oidc-service-account-email "$SCHED_SA" --oidc-token-audience "$APP_BASE_URL/api/jobs"
+    --attempt-deadline 10m --max-retry-attempts 3 --min-backoff 5m)
+  if gcloud scheduler jobs describe "$JOB" --location "$REGION" >/dev/null 2>&1; then
+    gcloud scheduler jobs update http "$JOB" "${JOB_ARGS[@]}" --update-headers Content-Type=application/json >/dev/null
+  else
+    retry gcloud scheduler jobs create http "$JOB" "${JOB_ARGS[@]}" --headers Content-Type=application/json >/dev/null
+  fi
+done
+echo "Progress post and ship-by reminders run daily at 16:00 UTC."
 
 step "Building and deploying the website (a few minutes)"
 gcloud run deploy "$WEB" --source apps/web --region "$REGION" \

@@ -115,7 +115,7 @@ test('swap managers create and edit swaps, and users browse them', async ({ brow
   await first.getByLabel('Answer 3 is right').uncheck();
   await mgr.page.getByRole('button', { name: 'Save changes' }).click();
   await expect(mgr.page.getByRole('heading', { name: `${title} (updated)` })).toBeVisible();
-  await expect(mgr.page.getByText('December 20, 2099')).toBeVisible();
+  await expect(mgr.page.getByText('December 20, 2099', { exact: true })).toBeVisible();
   const edited = (await (await mgr.page.request.get(`/api/swaps/${swapId}`)).json()).swap;
   expect(edited.rulesPostUrl).toBe('https://www.example.com/blog/spring-swap/');
   expect(edited.rulesQuestions).toHaveLength(4);
