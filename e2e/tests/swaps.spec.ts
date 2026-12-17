@@ -68,7 +68,7 @@ test('swap managers create and edit swaps, and users browse them', async ({ brow
   await mgr.page.getByLabel('Sign-up opens').fill('2099-11-01');
   await mgr.page.getByLabel('Sign-up closes').fill('2099-11-15');
   await mgr.page.getByLabel('Partners announced').fill('2099-11-20');
-  await mgr.page.getByLabel('Making deadline').fill('2099-12-10');
+  await mgr.page.getByLabel('Progress post').fill('2099-12-10');
   await mgr.page.getByLabel('Ship by').fill('2099-12-15');
   await mgr.page.getByRole('button', { name: 'Create swap' }).click();
   await expect(mgr.page.getByRole('heading', { name: title })).toBeVisible();

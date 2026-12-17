@@ -27,7 +27,7 @@ export const DATE_FIELDS = [
   ['signUpOpens', 'Sign-up opens'],
   ['signUpCloses', 'Sign-up closes'],
   ['partnersAnnounced', 'Partners announced'],
-  ['makingDeadline', 'Making deadline'],
+  ['makingDeadline', 'Progress post'],
   ['shipBy', 'Ship by'],
 ] as const;
 
