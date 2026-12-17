@@ -21,6 +21,8 @@ export type SwapDoc = {
   ProgressPostDirections?: string;
   /** When the progress post reminders last went out (set by jobs/progressPosts.ts). */
   ProgressPostEmailedAt?: Timestamp | null;
+  /** When the ship-by day reminders went out (set by jobs/shipReminders.ts). */
+  ShipReminderEmailedAt?: Timestamp | null;
   MakersPublishedAt: Timestamp | null;
   MakersPublishedBy: string | null;
   CreatedBy: string;
@@ -41,6 +43,7 @@ export function toSwap(doc: SwapDoc) {
     rulesPostUrl: doc.RulesPostUrl ?? null,
     progressPostDirections: doc.ProgressPostDirections ?? '',
     progressPostEmailedAt: toIso(doc.ProgressPostEmailedAt),
+    shipReminderEmailedAt: toIso(doc.ShipReminderEmailedAt),
     // Until then, nobody but the swap's managers can see who makes for whom.
     makersPublishedAt: toIso(doc.MakersPublishedAt),
   };

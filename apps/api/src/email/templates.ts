@@ -229,3 +229,32 @@ export function progressPostEmail(
     </div>`;
   return { subject, text, html };
 }
+
+/**
+ * Sent on the ship-by day to makers who haven't marked every package shipped. Some ship without
+ * adding the tracking number, so it thanks those who already have.
+ */
+export function shipDayEmail(swap: { title: string }, appBaseUrl: string): Email {
+  const link = `${appBaseUrl}/makes`;
+  const subject = `${swap.title}: please mail your swap package today`;
+  const lead = `As a reminder, today is the day to mail your package for the ${swap.title} swap. If you have already sent it, thank you!`;
+  const text = [
+    'Hello!',
+    '',
+    lead,
+    '',
+    "For shipping details (who you're making for and their address), and to add your tracking number, view your swap here:",
+    link,
+    '',
+    'Happy sewing!',
+  ].join('\n');
+  const html = `
+    <div style="font-family: Arial, sans-serif; font-size: 18px; line-height: 1.5; max-width: 520px">
+      <p>Hello!</p>
+      <p>As a reminder, today is the day to mail your package for the <strong>${escapeHtml(swap.title)}</strong> swap. If you have already sent it, thank you!</p>
+      <p>For shipping details (who you're making for and their address), and to add your tracking number, view your swap here:</p>
+      <p><a href="${link}" style="display:inline-block;background:#1a7f37;color:#fff;padding:14px 28px;border-radius:8px;text-decoration:none;font-size:20px">View my swap</a></p>
+      <p>Happy sewing!</p>
+    </div>`;
+  return { subject, text, html };
+}

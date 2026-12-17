@@ -5,7 +5,7 @@ import { fromEdit, RulesEditor, toEdit, type EditQuestion } from '../swaps/Rules
 import { DATE_FIELDS, DEFAULT_RULES_QUESTIONS, type Swap } from '../swaps/swaps';
 
 // Only the fields the form edits: the API refuses any others. The rules questions are kept apart while editing.
-type Form = Omit<Swap, 'swapId' | 'makersPublishedAt' | 'swapperCount' | 'rulesQuestions' | 'progressPostEmailedAt'>;
+type Form = Omit<Swap, 'swapId' | 'makersPublishedAt' | 'swapperCount' | 'rulesQuestions' | 'progressPostEmailedAt' | 'shipReminderEmailedAt'>;
 const EMPTY: Form = {
   title: '',
   description: '',
@@ -41,7 +41,7 @@ export default function SwapFormPage() {
     // A load that finishes after cleanup (StrictMode runs effects twice) must not overwrite what was typed.
     let stale = false;
     api<{ swap: Swap; canEdit: boolean; canDelete: boolean }>(`/api/swaps/${swapId}`)
-      .then(({ swap: { swapId: _id, makersPublishedAt: publishedAt, swapperCount: _count, rulesQuestions, progressPostEmailedAt: _emailed, ...rest }, canEdit, canDelete }) => {
+      .then(({ swap: { swapId: _id, makersPublishedAt: publishedAt, swapperCount: _count, rulesQuestions, progressPostEmailedAt: _emailed, shipReminderEmailedAt: _shipEmailed, ...rest }, canEdit, canDelete }) => {
         if (stale) return;
         setForm({ ...rest, rulesPostUrl: rest.rulesPostUrl ?? '' });
         setQuestions(toEdit(rulesQuestions ?? []));

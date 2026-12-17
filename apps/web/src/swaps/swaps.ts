@@ -13,6 +13,8 @@ export type Swap = {
   progressPostDirections: string;
   /** When the progress post reminders went out, or null. */
   progressPostEmailedAt: string | null;
+  /** When the ship-by day reminders went out, or null. */
+  shipReminderEmailedAt: string | null;
   /** Only on a single swap's page. `correct` is only sent to people who can edit the swap. */
   rulesQuestions?: RulesQuestion[];
   /** When the manager published who makes for whom, or null. */

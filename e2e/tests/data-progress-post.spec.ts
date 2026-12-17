@@ -32,7 +32,7 @@ test('makers are emailed the directions on the progress post day, once', async (
   // Set the directions and the swap post after joining (with a post, joining needs `agreed`).
   for (const swapId of [dueToday, dueTomorrow]) {
     const swap = (await getJson(admin.api, `/api/swaps/${swapId}`)).swap;
-    const { swapId: _id, makersPublishedAt: _p, progressPostEmailedAt: _e, rulesQuestions: _q, ...body } = swap;
+    const { swapId: _id, makersPublishedAt: _p, progressPostEmailedAt: _e, shipReminderEmailedAt: _s, rulesQuestions: _q, ...body } = swap;
     const res = await admin.api.put(`/api/swaps/${swapId}`, { data: { ...body, rulesPostUrl: POST, progressPostDirections: `  ${DIRECTIONS}  ` } });
     expect(res.status(), await res.text()).toBe(200);
   }

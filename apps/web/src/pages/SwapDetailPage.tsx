@@ -120,6 +120,13 @@ export default function SwapDetailPage() {
                   : `Progress post reminders will be emailed to everyone making for someone on ${formatDate(data.swap.makingDeadline)}.`}
               </p>
             )}
+            {data.canEdit && (
+              <p className="muted small">
+                {data.swap.shipReminderEmailedAt
+                  ? `Ship-by reminders were emailed to makers on ${formatTimestamp(data.swap.shipReminderEmailedAt)}.`
+                  : `Ship-by reminders will be emailed on ${formatDate(data.swap.shipBy)} to makers who haven't added tracking yet (once makers are published).`}
+              </p>
+            )}
             {data.membership ? (
               <>
                 <p>We've received your sign-up. The organizer will review it.</p>
