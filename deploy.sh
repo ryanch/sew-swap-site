@@ -153,9 +153,12 @@ API_URL=$(gcloud run services describe "$API" --region "$REGION" --format='value
 step "Daily jobs (Cloud Scheduler)"
 # progress-post-reminders emails makers on the swap's progress post day; ship-reminders emails makers
 # who haven't marked their package shipped on the ship-by day. 16:00 UTC is 8am Pacific and still
-# the same date across the US. Retries are safe: nobody is emailed twice.
-for JOB in progress-post-reminders ship-reminders; do
-  JOB_ARGS=(--location "$REGION" --schedule "0 16 * * *" --time-zone UTC
+# the same date across the US. Retries are safe: nobody is emailed twice. The jobs start 15 minutes
+# apart so they never send at once: each API instance caps its own send rate (SMTP_MAX_PER_SECOND),
+# and two instances sending together could pass the SES limit.
+for ENTRY in progress-post-reminders:0 ship-reminders:15; do
+  JOB=${ENTRY%%:*} MINUTE=${ENTRY##*:}
+  JOB_ARGS=(--location "$REGION" --schedule "$MINUTE 16 * * *" --time-zone UTC
     --uri "$API_URL/api/jobs/$JOB" --http-method POST --message-body '{}'
     --oidc-service-account-email "$SCHED_SA" --oidc-token-audience "$APP_BASE_URL/api/jobs"
     --attempt-deadline 10m --max-retry-attempts 3 --min-backoff 5m)
@@ -165,7 +168,7 @@ for JOB in progress-post-reminders ship-reminders; do
     retry gcloud scheduler jobs create http "$JOB" "${JOB_ARGS[@]}" --headers Content-Type=application/json >/dev/null
   fi
 done
-echo "Progress post and ship-by reminders run daily at 16:00 UTC."
+echo "Progress post reminders run daily at 16:00 UTC, ship-by reminders at 16:15 UTC."
 
 step "Building and deploying the website (a few minutes)"
 gcloud run deploy "$WEB" --source apps/web --region "$REGION" \
