@@ -126,7 +126,7 @@ test('signing up takes a link to one of your posts, with help for copying it', a
   await checkButton(page).click();
   await expect(page.getByText(`This post belongs to @${handle}, and the account is public.`)).toBeVisible();
   await joinButton.click();
-  await expect(page.getByText("You've joined this swap.")).toBeVisible();
+  await expect(page.getByText("We've received your sign-up.")).toBeVisible();
 
   // The manager sees the confirmed Instagram on the members list.
   await admin.goto(`/manage/swaps/${swapId}/members`);
@@ -151,7 +151,7 @@ test('signing up takes a link to one of your posts, with help for copying it', a
   await expect(igInput).toHaveValue(`https://www.instagram.com/p/${handle}/`);
   await expect(page.getByText(`This post belongs to @${handle}, and the account is public.`)).toBeVisible();
   await page.getByRole('button', { name: 'Join this swap' }).click();
-  await expect(page.getByText("You've joined this swap.")).toBeVisible();
+  await expect(page.getByText("We've received your sign-up.")).toBeVisible();
 
   await user.context.close();
 });
@@ -183,7 +183,7 @@ test("when Instagram won't show the post, the person types their name, says it's
 
   await page.getByLabel("I've checked that my Instagram account is public").check();
   await joinButton.click();
-  await expect(page.getByText("You've joined this swap.")).toBeVisible();
+  await expect(page.getByText("We've received your sign-up.")).toBeVisible();
 
   await admin.goto(`/manage/swaps/${swapId}/members`);
   const row = admin.getByRole('listitem', { name: user.email });
@@ -269,10 +269,10 @@ test('the phone, favorite treat and shipping answer are asked for, and shown to 
   // Joining without answering about international shipping is stopped.
   const joinButton = page.getByRole('button', { name: 'Join this swap' });
   await joinButton.click();
-  await expect(page.getByText("You've joined this swap.")).toHaveCount(0);
+  await expect(page.getByText("We've received your sign-up.")).toHaveCount(0);
   await yesNo(page, 'Are you willing to ship internationally?', 'No').check();
   await joinButton.click();
-  await expect(page.getByText("You've joined this swap.")).toBeVisible();
+  await expect(page.getByText("We've received your sign-up.")).toBeVisible();
 
   await admin.goto(`/manage/swaps/${swapId}/members`);
   const row = admin.getByRole('listitem', { name: user.email });
@@ -328,7 +328,7 @@ test('a wrong rules answer is highlighted until it is changed, and the swap post
   await early.getByRole('radio', { name: 'No' }).check();
   await expect(early.getByText("That's not right.")).toHaveCount(0);
   await joinButton.click();
-  await expect(page.getByText("You've joined this swap.")).toBeVisible();
+  await expect(page.getByText("We've received your sign-up.")).toBeVisible();
 
   // The manager sees the answers.
   await admin.goto(`/manage/swaps/${swapId}/members`);

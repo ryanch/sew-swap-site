@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { helperInviteEmail, longDate, makersPublishedEmail, newPairingEmail, packageShippedEmail, reminderEmail, shipReminderEmail } from './templates';
+import { helperInviteEmail, longDate, makersPublishedEmail, newPairingEmail, packageShippedEmail, reminderEmail, shipReminderEmail, signupReceivedEmail } from './templates';
 
 const swap = { title: 'Pincushions <&>', shipBy: '2026-11-05' };
 
@@ -69,4 +69,20 @@ test('super helper invites say they help run the whole swap, without naming pods
   assert.match(email.text, /Only the organizer can delete the swap/);
   assert.ok(!/ pods?\./.test(email.text.split('\n')[2]));
   assert.match(email.text, /https:\/\/sew\.example\/helper-invite\/tok-456/);
+});
+
+test('the sign-up email thanks them without saying they are in', () => {
+  const email = signupReceivedEmail(
+    { swapId: 's1', title: swap.title, signUpCloses: '2027-01-15', partnersAnnounced: '2027-01-22' },
+    'https://sew.example',
+  );
+  assert.equal(email.subject, 'Pincushions <&>: we received your sign-up');
+  assert.match(email.text, /sign-up closes on January 15, 2027/);
+  assert.match(email.text, /around January 22, 2027/);
+  assert.match(email.text, /doesn't mean you're in the swap yet/);
+  assert.doesNotMatch(email.text, /you're in the swap!|you have joined|welcome to/i);
+  assert.match(email.text, /https:\/\/sew\.example\/swaps\/s1/);
+  assert.match(email.html, /href="https:\/\/sew\.example\/swaps\/s1"/);
+  assert.doesNotMatch(email.html, /<&>/);
+  assert.match(email.html, /Pincushions &lt;&amp;&gt;/);
 });

@@ -159,3 +159,31 @@ export function helperInviteEmail(
     </div>`;
   return { subject, text, html };
 }
+
+/**
+ * Thanks someone for signing up. It doesn't say they're in the swap: the organizer reviews
+ * every sign-up first.
+ */
+export function signupReceivedEmail(
+  swap: { swapId: string; title: string; signUpCloses: string; partnersAnnounced: string },
+  appBaseUrl: string,
+): Email {
+  const link = `${appBaseUrl}/swaps/${swap.swapId}`;
+  const closes = longDate(swap.signUpCloses);
+  const announced = longDate(swap.partnersAnnounced);
+  const subject = `${swap.title}: we received your sign-up`;
+  const thanks = `Thank you for signing up for ${swap.title}. We've received your form.`;
+  const review = `The organizer will look over every sign-up after sign-up closes on ${closes}. This email doesn't mean you're in the swap yet. We'll email you again when partners are announced, around ${announced}.`;
+  const change = 'Need to change something? You can update your answers on the swap page until sign-up closes:';
+  const text = ['Hello!', '', thanks, '', review, '', change, link, '', 'Happy sewing!'].join('\n');
+  const html = `
+    <div style="font-family: Arial, sans-serif; font-size: 18px; line-height: 1.5; max-width: 520px">
+      <p>Hello!</p>
+      <p>Thank you for signing up for <strong>${escapeHtml(swap.title)}</strong>. We've received your form.</p>
+      <p>The organizer will look over every sign-up after sign-up closes on <strong>${closes}</strong>. This email doesn't mean you're in the swap yet. We'll email you again when partners are announced, around <strong>${announced}</strong>.</p>
+      <p>${escapeHtml(change)}</p>
+      <p><a href="${link}" style="display:inline-block;background:#1a7f37;color:#fff;padding:14px 28px;border-radius:8px;text-decoration:none;font-size:20px">See my sign-up</a></p>
+      <p>Happy sewing!</p>
+    </div>`;
+  return { subject, text, html };
+}
