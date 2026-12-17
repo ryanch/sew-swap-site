@@ -118,7 +118,7 @@ Node isn't installed on the host, so run npm inside containers. If docker can't 
 - It's safe to run twice: `sendUserMailOnce` claims a fixed `emailLog` id (`progress_{swapId}_{userId}`) in a transaction, so nobody gets it twice and only `failed` sends are retried. Any failure answers 500, so the scheduler retries.
 
 ## Ship-by reminders (done)
-- `POST /api/jobs/ship-reminders` (`jobs/shipReminders.ts`) runs like the progress post job (same daily 16:00 UTC scheduler setup in `deploy.sh`, same auth, same `sendUserMailOnce` safety, id `shipday_{swapId}_{userId}`). On a swap's `ShipBy` day it emails `shipDayEmail` to makers who have a pairing not marked shipped, in published swaps only. The email thanks anyone who has already sent it and links to `/makes`.
+- `POST /api/jobs/ship-reminders` (`jobs/shipReminders.ts`) runs like the progress post job (same scheduler setup in `deploy.sh`, but daily at 16:15 UTC so the two jobs never send at once, since each instance caps its own send rate; same auth, same `sendUserMailOnce` safety, id `shipday_{swapId}_{userId}`). On a swap's `ShipBy` day it emails `shipDayEmail` to makers who have a pairing not marked shipped, in published swaps only. The email thanks anyone who has already sent it and links to `/makes`.
 - It's logged as `ship_reminder`, so it shows as the last ship reminder and holds back a manual one for 24 hours. It sets `Swaps.ShipReminderEmailedAt`, which managers see on the swap page.
 
 ## Next
