@@ -85,6 +85,15 @@ export default function SwapDetailPage() {
           <section className="panel stack">
             <h1>{data.swap.title}</h1>
             {data.swap.description && <p style={{ whiteSpace: 'pre-wrap' }}>{data.swap.description}</p>}
+            {data.swap.rulesPostUrl && (
+              <p>
+                For more information,{' '}
+                <a href={data.swap.rulesPostUrl} target="_blank" rel="noopener">
+                  view the post here
+                </a>
+                .
+              </p>
+            )}
             <dl className="dates">
               {DATE_FIELDS.map(([key, label]) => (
                 <div key={key}>

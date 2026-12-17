@@ -307,6 +307,9 @@ test('a wrong rules answer is highlighted until it is changed, and the swap post
   });
   const swapId = (await res.json()).swap.swapId as string;
   const { page } = user;
+  await page.goto(`/swaps/${swapId}`);
+  await expect(page.getByText('For more information, view the post here.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'view the post here' })).toHaveAttribute('href', 'https://www.example.com/blog/rules/');
   await page.goto(`/swaps/${swapId}/join`);
   await fillUsAddress(page);
   await page.getByLabel('A link to one of your Instagram posts').fill(postLink(uniqueHandle('rules')));
