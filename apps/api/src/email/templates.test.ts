@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { helperInviteEmail, longDate, makersPublishedEmail, newPairingEmail, packageShippedEmail, reminderEmail, shipReminderEmail, signupReceivedEmail } from './templates';
+import { helperInviteEmail, longDate, makersPublishedEmail, newPairingEmail, packageShippedEmail, progressPostEmail, reminderEmail, shipReminderEmail, signupReceivedEmail } from './templates';
 
 const swap = { title: 'Pincushions <&>', shipBy: '2026-11-05' };
 
@@ -85,4 +85,21 @@ test('the sign-up email thanks them without saying they are in', () => {
   assert.match(email.html, /href="https:\/\/sew\.example\/swaps\/s1"/);
   assert.doesNotMatch(email.html, /<&>/);
   assert.match(email.html, /Pincushions &lt;&amp;&gt;/);
+});
+
+test('the progress post email gives the directions and the swap post', () => {
+  const s = { swapId: 's1', title: swap.title, progressPostDirections: 'Show your fabric pull.\nTag #pincushions <3', rulesPostUrl: 'https://blog.example/swap?a=1&b=2' };
+  const email = progressPostEmail(s, 'https://sew.example');
+  assert.equal(email.subject, 'Pincushions <&>: your progress post is due today');
+  assert.match(email.text, /your progress post for the Pincushions <&> swap is due today\. If you have already posted it, thank you!/);
+  assert.match(email.text, /Directions for your post:\nShow your fabric pull\.\nTag #pincushions <3/);
+  assert.match(email.text, /view the swap post:\nhttps:\/\/blog\.example\/swap\?a=1&b=2/);
+  assert.match(email.html, /Tag #pincushions &lt;3/);
+  assert.match(email.html, /href="https:\/\/blog\.example\/swap\?a=1&amp;b=2"/);
+  assert.doesNotMatch(email.html, /<&>|<3/);
+
+  // Without directions or a post, it still reminds them and links the swap page.
+  const plain = progressPostEmail({ ...s, progressPostDirections: '  ', rulesPostUrl: null }, 'https://sew.example');
+  assert.doesNotMatch(plain.text, /Directions/);
+  assert.match(plain.text, /see the swap page:\nhttps:\/\/sew\.example\/swaps\/s1/);
 });

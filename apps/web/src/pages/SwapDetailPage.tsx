@@ -102,6 +102,24 @@ export default function SwapDetailPage() {
                 </div>
               ))}
             </dl>
+            {data.swap.progressPostDirections && (
+              <section className="stack" aria-label="Progress post">
+                <h2>Progress post</h2>
+                <p className="tight">
+                  Due <strong>{formatDate(data.swap.makingDeadline)}</strong>. We'll email you a reminder that day.
+                </p>
+                <p className="tight" style={{ whiteSpace: 'pre-wrap' }}>
+                  {data.swap.progressPostDirections}
+                </p>
+              </section>
+            )}
+            {data.canEdit && (
+              <p className="muted small">
+                {data.swap.progressPostEmailedAt
+                  ? `Progress post reminders were emailed to makers on ${formatTimestamp(data.swap.progressPostEmailedAt)}.`
+                  : `Progress post reminders will be emailed to everyone making for someone on ${formatDate(data.swap.makingDeadline)}.`}
+              </p>
+            )}
             {data.membership ? (
               <>
                 <p>We've received your sign-up. The organizer will review it.</p>

@@ -74,11 +74,14 @@ export CLOUDSDK_CORE_DISABLE_PROMPTS=1
 
 NUM=$(gcloud projects describe "$PROJECT" --format='value(projectNumber)')
 SA=$API@$PROJECT.iam.gserviceaccount.com
+# Cloud Scheduler signs its calls to the API's job routes as this account (see src/routes/jobs.ts).
+SCHED=sew-swap-scheduler
+SCHED_SA=$SCHED@$PROJECT.iam.gserviceaccount.com
 APP_BASE_URL=${APP_BASE_URL:-https://$WEB-$NUM.$REGION.run.app}
 
 step "Turning on the Google Cloud services (the first run takes a minute or two)"
 gcloud services enable run.googleapis.com firestore.googleapis.com secretmanager.googleapis.com \
-  cloudbuild.googleapis.com artifactregistry.googleapis.com compute.googleapis.com
+  cloudbuild.googleapis.com artifactregistry.googleapis.com compute.googleapis.com cloudscheduler.googleapis.com
 
 step "Firestore database"
 if gcloud firestore databases describe --database='(default)' >/dev/null 2>&1; then
@@ -94,6 +97,9 @@ fi
 step "Service accounts"
 gcloud iam service-accounts describe "$SA" >/dev/null 2>&1 \
   || gcloud iam service-accounts create "$API" --display-name="Sew Swap API"
+# Needs no roles: the API checks the token Cloud Scheduler signs as it.
+gcloud iam service-accounts describe "$SCHED_SA" >/dev/null 2>&1 \
+  || gcloud iam service-accounts create "$SCHED" --display-name="Sew Swap scheduled jobs"
 retry gcloud projects add-iam-policy-binding "$PROJECT" --condition=None \
   --member="serviceAccount:$SA" --role=roles/datastore.user >/dev/null
 # Deploying from source builds the images with the default compute service account.
@@ -136,12 +142,28 @@ yaml SMTP_PORT "$SMTP_PORT"
 yaml SMTP_MAX_PER_SECOND "$SMTP_MAX_PER_SECOND"
 yaml SMTP_USER "$SMTP_USER"
 yaml MAIL_FROM "$MAIL_FROM"
+yaml JOBS_INVOKER_EMAIL "$SCHED_SA"
 [ -n "${GOOGLE_CLIENT_ID-}" ] && yaml GOOGLE_CLIENT_ID "$GOOGLE_CLIENT_ID"
 
 step "Building and deploying the API (a few minutes)"
 gcloud run deploy "$API" --source apps/api --region "$REGION" --service-account "$SA" \
   --allow-unauthenticated --max-instances 3 --env-vars-file "$ENV_FILE" --set-secrets "$SECRETS"
 API_URL=$(gcloud run services describe "$API" --region "$REGION" --format='value(status.url)')
+
+step "Daily jobs (Cloud Scheduler)"
+# Progress post reminders: emails makers on the swap's progress post day. 16:00 UTC is 8am Pacific
+# and still the same date across the US. Retries are safe: nobody is emailed twice.
+JOB=progress-post-reminders
+JOB_ARGS=(--location "$REGION" --schedule "0 16 * * *" --time-zone UTC
+  --uri "$API_URL/api/jobs/progress-post-reminders" --http-method POST --message-body '{}'
+  --oidc-service-account-email "$SCHED_SA" --oidc-token-audience "$APP_BASE_URL/api/jobs"
+  --attempt-deadline 10m --max-retry-attempts 3 --min-backoff 5m)
+if gcloud scheduler jobs describe "$JOB" --location "$REGION" >/dev/null 2>&1; then
+  gcloud scheduler jobs update http "$JOB" "${JOB_ARGS[@]}" --update-headers Content-Type=application/json >/dev/null
+else
+  retry gcloud scheduler jobs create http "$JOB" "${JOB_ARGS[@]}" --headers Content-Type=application/json >/dev/null
+fi
+echo "Progress post reminders run daily at 16:00 UTC."
 
 step "Building and deploying the website (a few minutes)"
 gcloud run deploy "$WEB" --source apps/web --region "$REGION" \

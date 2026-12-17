@@ -187,3 +187,45 @@ export function signupReceivedEmail(
     </div>`;
   return { subject, text, html };
 }
+
+/**
+ * Sent on the progress post day to everyone making for someone. The directions are the
+ * organizer's own text; they and the post link are optional.
+ */
+export function progressPostEmail(
+  swap: { swapId: string; title: string; progressPostDirections: string; rulesPostUrl: string | null },
+  appBaseUrl: string,
+): Email {
+  const swapLink = `${appBaseUrl}/swaps/${swap.swapId}`;
+  const directions = swap.progressPostDirections.trim();
+  const moreLink = swap.rulesPostUrl ?? swapLink;
+  const more = swap.rulesPostUrl ? 'For more information, view the swap post:' : 'For more information, see the swap page:';
+  const subject = `${swap.title}: your progress post is due today`;
+  const lead = `As a reminder, your progress post for the ${swap.title} swap is due today. If you have already posted it, thank you!`;
+  const text = [
+    'Hello!',
+    '',
+    lead,
+    ...(directions ? ['', 'Directions for your post:', directions] : []),
+    '',
+    more,
+    moreLink,
+    '',
+    'Happy sewing!',
+  ].join('\n');
+  const html = `
+    <div style="font-family: Arial, sans-serif; font-size: 18px; line-height: 1.5; max-width: 520px">
+      <p>Hello!</p>
+      <p>As a reminder, your progress post for the <strong>${escapeHtml(swap.title)}</strong> swap is due today. If you have already posted it, thank you!</p>
+      ${
+        directions
+          ? `<p><strong>Directions for your post:</strong></p>
+      <p style="white-space: pre-wrap; background: #f6f8fa; padding: 12px 16px; border-radius: 8px">${escapeHtml(directions)}</p>`
+          : ''
+      }
+      <p>${escapeHtml(more)}</p>
+      <p><a href="${escapeHtml(moreLink)}" style="display:inline-block;background:#1a7f37;color:#fff;padding:14px 28px;border-radius:8px;text-decoration:none;font-size:20px">${swap.rulesPostUrl ? 'View the swap post' : 'See the swap page'}</a></p>
+      <p>Happy sewing!</p>
+    </div>`;
+  return { subject, text, html };
+}

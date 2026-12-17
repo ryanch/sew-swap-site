@@ -68,8 +68,9 @@ test('swap managers create and edit swaps, and users browse them', async ({ brow
   await mgr.page.getByLabel('Sign-up opens').fill('2099-11-01');
   await mgr.page.getByLabel('Sign-up closes').fill('2099-11-15');
   await mgr.page.getByLabel('Partners announced').fill('2099-11-20');
-  await mgr.page.getByLabel('Progress post').fill('2099-12-10');
+  await mgr.page.getByLabel('Progress post', { exact: true }).fill('2099-12-10');
   await mgr.page.getByLabel('Ship by').fill('2099-12-15');
+  await mgr.page.getByLabel('Progress post directions').fill('Post your fabric pull.\nTag it #springswap.');
   await mgr.page.getByRole('button', { name: 'Create swap' }).click();
   await expect(mgr.page.getByRole('heading', { name: title })).toBeVisible();
   const swapId = mgr.page.url().split('/').pop()!;
@@ -91,6 +92,11 @@ test('swap managers create and edit swaps, and users browse them', async ({ brow
   await plain.page.getByRole('listitem', { name: title }).getByRole('link', { name: 'View details' }).click();
   await expect(plain.page.getByRole('heading', { name: title })).toBeVisible();
   await expect(plain.page.getByText('December 15, 2099')).toBeVisible();
+  const progress = plain.page.getByRole('region', { name: 'Progress post' });
+  await expect(progress).toContainText('Due December 10, 2099');
+  await expect(progress).toContainText('Post your fabric pull.\nTag it #springswap.');
+  // Only people who can edit the swap see when the reminders go out.
+  await expect(plain.page.getByText(/Progress post reminders/)).toHaveCount(0);
   await expect(plain.page.getByRole('link', { name: 'Join this swap' })).toHaveCount(0);
   await expect(plain.page.getByText('Sign-up opens on November 1, 2099.')).toBeVisible();
   await expect(plain.page.getByRole('link', { name: 'Edit this swap' })).toHaveCount(0);

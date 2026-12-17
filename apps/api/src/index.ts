@@ -6,6 +6,7 @@ import { adminRoutes } from './routes/admin';
 import { authRoutes } from './routes/auth';
 import { healthRoutes } from './routes/health';
 import { helperRoutes } from './routes/helpers';
+import { jobRoutes } from './routes/jobs';
 import { makeRoutes } from './routes/makes';
 import { podRoutes } from './routes/pods';
 import { profileRoutes } from './routes/profile';
@@ -27,6 +28,7 @@ async function main() {
   await app.register(podRoutes);
   await app.register(makeRoutes);
   await app.register(helperRoutes);
+  await app.register(jobRoutes);
 
   // Cloud Run sends SIGTERM before stopping an instance.
   for (const signal of ['SIGTERM', 'SIGINT'] as const) {

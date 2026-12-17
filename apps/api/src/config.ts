@@ -50,6 +50,12 @@ export const config = {
     // A passing check counts for joining swaps for this long.
     checkValidDays: 30,
   },
+  jobs: {
+    // The service account Cloud Scheduler signs its calls with. Unset: only admins can run jobs.
+    invokerEmail: process.env.JOBS_INVOKER_EMAIL || undefined,
+    // What the scheduler's OIDC tokens are issued for (deploy.sh uses the same value).
+    audience: `${appBaseUrl}/api/jobs`,
+  },
   google: {
     enabled: Boolean(googleClientId && googleClientSecret),
     clientId: googleClientId,
