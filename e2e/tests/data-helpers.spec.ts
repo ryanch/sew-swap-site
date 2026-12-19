@@ -154,7 +154,7 @@ test('helpers remind only people in their pods', async () => {
   expect((await admin.api.post(`/api/swaps/${swapId}/publish`, { data: { confirm: true } })).status()).toBe(200);
   const res = await helper.api.post(`/api/swaps/${swapId}/reminders`, { data: { userIds: uid('a', 'c') } });
   expect(res.status()).toBe(200);
-  expect(await res.json()).toMatchObject({ sent: 1, skippedNotYours: 1 });
+  expect(await res.json()).toMatchObject({ queued: 1, skippedNotYours: 1 });
 });
 
 test('invites can be revoked, and re-inviting an email replaces the old link', async () => {

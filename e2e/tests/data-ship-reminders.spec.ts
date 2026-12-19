@@ -11,7 +11,7 @@ test.describe.configure({ mode: 'serial' });
 type LoggedEmail = { emailId: string; kind: string; swapId: string | null; subject: string; body: string };
 const emails = async (u: User) => (await getJson(u.api, '/api/me/emails')).emails as LoggedEmail[];
 const shipEmails = async (u: User, swapId: string) => (await emails(u)).filter((e) => e.kind === 'ship_reminder' && e.swapId === swapId);
-type JobResult = { day: string; swaps: { swapId: string; makers: number; emailed: number; alreadySent: number; failed: number }[] };
+type JobResult = { day: string; swaps: { swapId: string; makers: number; queued: number; alreadySent: number; failed: number }[] };
 
 const run = runId();
 
@@ -54,7 +54,7 @@ test('makers with a package to mail are emailed on the ship-by day, once', async
   expect(first.status()).toBe(200);
   const result = (await first.json()) as JobResult;
   expect(result.day).toBe(day(0));
-  expect(result.swaps.find((s) => s.swapId === dueToday)).toMatchObject({ makers: 1, emailed: 1, alreadySent: 0, failed: 0 });
+  expect(result.swaps.find((s) => s.swapId === dueToday)).toMatchObject({ makers: 1, queued: 1, alreadySent: 0, failed: 0 });
   expect(result.swaps.map((s) => s.swapId)).not.toContain(notPublished);
   expect(result.swaps.map((s) => s.swapId)).not.toContain(dueTomorrow);
 
@@ -70,10 +70,10 @@ test('makers with a package to mail are emailed on the ship-by day, once', async
 
   // It counts as the day's ship reminder, so a manual one isn't sent on top of it.
   const manual = await admin.api.post(`/api/swaps/${dueToday}/reminders`, { data: { userIds: [maker.userId], kind: 'ship' } });
-  expect(await manual.json()).toMatchObject({ sent: 0, skippedRecent: 1 });
+  expect(await manual.json()).toMatchObject({ queued: 0, skippedRecent: 1 });
 
   // Running it again (a retry, or a second run that day) emails nobody twice.
   const again = (await (await admin.api.post('/api/jobs/ship-reminders', { data: {} })).json()) as JobResult;
-  expect(again.swaps.find((s) => s.swapId === dueToday)).toMatchObject({ makers: 1, emailed: 0, alreadySent: 1 });
+  expect(again.swaps.find((s) => s.swapId === dueToday)).toMatchObject({ makers: 1, queued: 0, alreadySent: 1 });
   expect(await shipEmails(maker, dueToday)).toHaveLength(1);
 });

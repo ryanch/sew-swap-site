@@ -35,7 +35,9 @@ export type EmailLogDoc = {
   SwapId: string | null;
   Subject: string;
   Body: string;
-  Status: 'sending' | 'sent' | 'failed';
+  Status: 'queued' | 'sending' | 'sent' | 'failed';
+  /** Bumped each time a failed email is queued again (email/queue.ts names the task with it). */
+  Attempt?: number;
 };
 
 /**
@@ -70,7 +72,7 @@ export async function sendUserMail(to: Recipient, kind: EmailKind, swapId: strin
 /**
  * Like sendUserMail, but at most once per `emailId` (a fixed id, such as one per swap and person),
  * even if two runs overlap. Claiming the log entry in a transaction decides who sends: a 'sent' or
- * 'sending' entry means it's done (or under way), and a 'failed' one is tried again.
+ * 'sending' entry means it's done (or under way), and a 'queued' or 'failed' one is sent now.
  * Returns false when it was skipped.
  */
 export async function sendUserMailOnce(emailId: string, to: Recipient, kind: EmailKind, swapId: string | null, email: Email) {
@@ -87,8 +89,10 @@ export async function sendUserMailOnce(emailId: string, to: Recipient, kind: Ema
   };
   const claimed = await db.runTransaction(async (tx) => {
     const snap = await tx.get(log);
-    if (snap.exists && (snap.data() as EmailLogDoc).Status !== 'failed') return false;
-    tx.set(log, entry);
+    const status = snap.exists ? (snap.data() as EmailLogDoc).Status : undefined;
+    if (status === 'sent' || status === 'sending') return false;
+    // Merged, so a queued entry keeps its Attempt.
+    tx.set(log, entry, { merge: true });
     return true;
   });
   if (!claimed) return false;
@@ -100,29 +104,4 @@ export async function sendUserMailOnce(emailId: string, to: Recipient, kind: Ema
   }
   await log.update({ Status: 'sent' });
   return true;
-}
-
-/**
- * Sends to everyone, a few at a time. Runs before the reply because Cloud Run throttles CPU
- * once a response is sent. A failed send is logged and counted, never thrown.
- */
-export async function sendToMany(
-  recipients: Recipient[],
-  send: (r: Recipient) => Promise<unknown>,
-  log: { error: (obj: object, msg: string) => void },
-  concurrency = 10,
-) {
-  let sent = 0;
-  let failed = 0;
-  for (let i = 0; i < recipients.length; i += concurrency) {
-    const results = await Promise.allSettled(recipients.slice(i, i + concurrency).map(send));
-    results.forEach((r, j) => {
-      if (r.status === 'fulfilled') sent++;
-      else {
-        failed++;
-        log.error({ err: r.reason, userId: recipients[i + j].userId }, 'Could not send email');
-      }
-    });
-  }
-  return { sent, failed };
 }

@@ -109,7 +109,7 @@ test('a manager adds a helper, who accepts and looks after their pod', async ({ 
   await page.getByRole('button', { name: 'Select all shown' }).click();
   page.once('dialog', (d) => d.accept());
   await page.getByRole('button', { name: /Send reminder to 2 people/ }).click();
-  await expect(page.getByText('Sent 2 reminders.')).toBeVisible();
+  await expect(page.getByText('Sending 2 reminders.')).toBeVisible();
 
   // The manager sees the helper and can remove them.
   await admin.reload();

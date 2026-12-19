@@ -1,11 +1,13 @@
+import { randomUUID } from 'node:crypto';
 import type { Timestamp } from '@google-cloud/firestore';
 import type { FastifyInstance } from 'fastify';
 import { requireAuth } from '../auth/plugin';
 import { config } from '../config';
 import { assignmentId, col, db, getMany, inTransaction, memberId, now, Problem, rows, toIso } from '../db/firestore';
 import { loadPeople, personName, type UserDoc } from '../db/people';
-import { sendToMany, sendUserMail, type EmailLogDoc, type Recipient } from '../email/mailer';
-import { makersPublishedEmail, packageShippedEmail, reminderEmail, shipReminderEmail } from '../email/templates';
+import { sendUserMail, type EmailLogDoc, type Recipient } from '../email/mailer';
+import { queueEmails } from '../email/queue';
+import { packageShippedEmail } from '../email/templates';
 import { CARRIER_IDS, carrierLabel, normalizeTracking, toShipment, trackingUrl } from '../shipping/tracking';
 import { getSwap, swapParamsSchema, type SwapDoc } from '../swaps/access';
 import { countMembers, DEFAULT_POD, refuse, refuseViewer } from './pods';
@@ -45,9 +47,12 @@ type ShipBody = { carrier: string; trackingNumber: string };
 
 /** What each kind of reminder is for: who still needs one, and the email it sends. */
 const REMINDERS = {
-  confirm: { kind: 'confirm_reminder', pending: (a: AssignmentDoc) => !a.ConfirmedAt, email: reminderEmail },
-  ship: { kind: 'ship_reminder', pending: (a: AssignmentDoc) => !a.ShippedAt, email: shipReminderEmail },
+  confirm: { kind: 'confirm_reminder', template: 'confirm_reminder', pending: (a: AssignmentDoc) => !a.ConfirmedAt },
+  ship: { kind: 'ship_reminder', template: 'ship_reminder', pending: (a: AssignmentDoc) => !a.ShippedAt },
 } as const;
+
+/** One publish email per swap and maker. */
+const publishEmailId = (swapId: string, userId: string) => `publish_${swapId}_${userId}`;
 
 /** Where the manager stands: how many are paired, and how many makers have confirmed. */
 async function publishSummary(swapId: string) {
@@ -72,6 +77,13 @@ async function publishSummary(swapId: string) {
     // Makers who have shipped to everyone they make for.
     makersShipped: makers.size - makersUnshipped.size,
   };
+}
+
+/** How the publish emails are going: waiting in the queue (or being sent), sent, or failed. */
+async function publishEmails(swapId: string) {
+  const log = rows<EmailLogDoc>(await col.emailLog.where('SwapId', '==', swapId).where('Kind', '==', 'makers_published').get());
+  const count = (...statuses: EmailLogDoc['Status'][]) => log.filter((e) => statuses.includes(e.Status)).length;
+  return { pending: count('queued', 'sending'), sent: count('sent'), failed: count('failed') };
 }
 
 /** Email addresses of `userIds`. Anyone without a user doc is left out. */
@@ -102,6 +114,7 @@ export async function makeRoutes(app: FastifyInstance) {
         publishedAt: swap.makersPublishedAt,
         partnersAnnounced: swap.partnersAnnounced,
         ...(await publishSummary(swap.swapId)),
+        publishEmails: swap.makersPublishedAt ? await publishEmails(swap.swapId) : null,
       };
     },
   );
@@ -134,11 +147,16 @@ export async function makeRoutes(app: FastifyInstance) {
       });
       if (!published) return reply;
 
+      // Queued, so a big swap doesn't hold the request open and the send rate holds across instances.
+      // The panel follows the emails going out through GET …/publish.
       const [swap, pairs] = await Promise.all([getSwap(swapId), pairingsOf(swapId)]);
       const makers = await recipients(pairs.map((a) => a.MakerId));
-      const email = makersPublishedEmail(swap!, config.appBaseUrl);
-      const { sent, failed } = await sendToMany(makers, (m) => sendUserMail(m, 'makers_published', swapId, email), req.log);
-      return { publishedAt: swap!.makersPublishedAt, emailed: sent, failed };
+      const { queued, failed } = await queueEmails(
+        swapId,
+        makers.map((m) => ({ emailId: publishEmailId(swapId, m.userId), to: m, template: 'makers_published' })),
+        req.log,
+      );
+      return { publishedAt: swap!.makersPublishedAt, queued, failed };
     },
   );
 
@@ -187,15 +205,18 @@ export async function makeRoutes(app: FastifyInstance) {
       const since = Date.now() - REMINDER_GAP_HOURS * 60 * 60 * 1000;
       const recent = new Set(
         rows<EmailLogDoc>(log)
-          .filter((e) => (e.Status === 'sent' || e.Status === 'sending') && e.SentAt.toMillis() > since)
+          .filter((e) => e.Status !== 'failed' && e.SentAt.toMillis() > since)
           .map((e) => e.UserId),
       );
       const due = pending.filter((r) => !recent.has(r.userId));
-      const email = reminder.email(swap, config.appBaseUrl);
-      const { sent, failed } = await sendToMany(due, (m) => sendUserMail(m, reminder.kind, swapId, email), req.log);
+      const { queued, failed } = await queueEmails(
+        swapId,
+        due.map((m) => ({ emailId: randomUUID(), to: m, template: reminder.template })),
+        req.log,
+      );
       const skippedDone = ids.length - pending.length;
       return {
-        sent,
+        queued,
         failed,
         skippedRecent: pending.length - due.length,
         ...(kind === 'ship' ? { skippedShipped: skippedDone } : { skippedConfirmed: skippedDone }),

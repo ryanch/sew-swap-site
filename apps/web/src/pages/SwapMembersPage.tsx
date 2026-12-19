@@ -21,7 +21,8 @@ type Volunteer = '' | 'guardian' | 'angel';
 const VOLUNTEERS: Volunteer[] = ['', 'guardian', 'angel'];
 
 type ReminderResult = {
-  sent: number;
+  /** Queued to go out in the next minute or so (locally, already sent). */
+  queued: number;
   failed: number;
   skippedRecent: number;
   skippedConfirmed?: number;
@@ -114,7 +115,7 @@ export default function SwapMembersPage() {
         method: 'POST',
         body: { userIds: [...selected], kind: reminderKind },
       });
-      const parts = [`Sent ${r.sent} ${reminderKind === 'ship' ? 'shipping ' : ''}${r.sent === 1 ? 'reminder' : 'reminders'}.`];
+      const parts = [`Sending ${r.queued} ${reminderKind === 'ship' ? 'shipping ' : ''}${r.queued === 1 ? 'reminder' : 'reminders'}.`];
       if (r.skippedRecent) parts.push(`Skipped ${people(r.skippedRecent)} reminded in the last day.`);
       if (r.skippedConfirmed) parts.push(`Skipped ${people(r.skippedConfirmed)} who already confirmed.`);
       if (r.skippedShipped) parts.push(`Skipped ${people(r.skippedShipped)} who already shipped everything.`);

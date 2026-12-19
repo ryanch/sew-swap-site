@@ -259,7 +259,7 @@ test('the admin sends shipping reminders in bulk, with the ship date', async () 
     d.accept();
   });
   await admin.getByRole('button', { name: 'Send shipping reminder to 2 people' }).click();
-  await expect(admin.getByText('Sent 2 shipping reminders.')).toBeVisible();
+  await expect(admin.getByText('Sending 2 shipping reminders.')).toBeVisible();
   await expect(ben.getByText(/Last reminded/)).toBeVisible();
 
   // Dee hasn't confirmed yet, and is reminded too: the email asks for both.
@@ -273,10 +273,10 @@ test('the admin sends shipping reminders in bulk, with the ship date', async () 
   const again = await admin.request.post(`/api/swaps/${swapId}/reminders`, {
     data: { userIds: ids('Amy', 'Ben', 'Dee'), kind: 'ship' },
   });
-  expect(await again.json()).toEqual({ sent: 0, failed: 0, skippedRecent: 2, skippedShipped: 1 });
+  expect(await again.json()).toEqual({ queued: 0, failed: 0, skippedRecent: 2, skippedShipped: 1 });
   // A shipping reminder doesn't hold back a confirmation reminder.
   const confirmReminder = await admin.request.post(`/api/swaps/${swapId}/reminders`, { data: { userIds: ids('Dee') } });
-  expect((await confirmReminder.json()).sent).toBe(1);
+  expect((await confirmReminder.json()).queued).toBe(1);
   // Only managers can send.
   expect(
     (await makers.Amy.page.request.post(`/api/swaps/${swapId}/reminders`, { data: { userIds: ids('Ben'), kind: 'ship' } })).status(),
