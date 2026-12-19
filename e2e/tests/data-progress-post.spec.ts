@@ -12,7 +12,7 @@ type LoggedEmail = { emailId: string; kind: string; swapId: string | null; subje
 const emails = async (u: User) => (await getJson(u.api, '/api/me/emails')).emails as LoggedEmail[];
 const progressEmails = async (u: User, swapId: string) =>
   (await emails(u)).filter((e) => e.kind === 'progress_post' && e.swapId === swapId);
-type JobResult = { day: string; swaps: { swapId: string; makers: number; emailed: number; alreadySent: number; failed: number }[] };
+type JobResult = { day: string; swaps: { swapId: string; makers: number; queued: number; alreadySent: number; failed: number }[] };
 
 const run = runId();
 const DIRECTIONS = 'Post a photo of your fabric pull.\nTag it #progress.';
@@ -49,7 +49,7 @@ test('makers are emailed the directions on the progress post day, once', async (
   expect(first.status()).toBe(200);
   const result = (await first.json()) as JobResult;
   expect(result.day).toBe(day(0));
-  expect(result.swaps.find((s) => s.swapId === dueToday)).toMatchObject({ makers: 1, emailed: 1, alreadySent: 0, failed: 0 });
+  expect(result.swaps.find((s) => s.swapId === dueToday)).toMatchObject({ makers: 1, queued: 1, alreadySent: 0, failed: 0 });
   expect(result.swaps.map((s) => s.swapId)).not.toContain(dueTomorrow);
 
   const [sent] = await progressEmails(maker, dueToday);
@@ -65,6 +65,14 @@ test('makers are emailed the directions on the progress post day, once', async (
 
   // Running it again (a retry, or a second run that day) emails nobody twice.
   const again = (await (await admin.api.post('/api/jobs/progress-post-reminders', { data: {} })).json()) as JobResult;
-  expect(again.swaps.find((s) => s.swapId === dueToday)).toMatchObject({ makers: 1, emailed: 0, alreadySent: 1 });
+  expect(again.swaps.find((s) => s.swapId === dueToday)).toMatchObject({ makers: 1, queued: 0, alreadySent: 1 });
   expect(await progressEmails(maker, dueToday)).toHaveLength(1);
+});
+
+test('only Cloud Tasks may call the email task route, not even an admin', async () => {
+  const admin = await adminUser();
+  const payload = { emailId: `publish_x_${run}`, userId: 'x', template: 'makers_published', swapId: 'x' };
+  expect((await admin.api.post('/api/tasks/send-email', { data: payload })).status()).toBe(403);
+  const forged = { data: payload, headers: { authorization: 'Bearer not-a-real-token' } };
+  expect((await admin.api.post('/api/tasks/send-email', forged)).status()).toBe(403);
 });

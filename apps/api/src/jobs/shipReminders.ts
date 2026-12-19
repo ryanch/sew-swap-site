@@ -1,13 +1,14 @@
-import { config } from '../config';
 import { col, getMany, now, rows, todayUtc } from '../db/firestore';
 import type { UserDoc } from '../db/people';
-import { sendToMany, sendUserMailOnce, type Recipient } from '../email/mailer';
-import { shipDayEmail } from '../email/templates';
-import { toSwap, type SwapDoc } from '../swaps/access';
+import type { Recipient } from '../email/mailer';
+import { queueEmails } from '../email/queue';
+import type { SwapDoc } from '../swaps/access';
 
 type Log = { info: (obj: object, msg: string) => void; error: (obj: object, msg: string) => void };
 
-/** One email per swap and person, so running the job twice (a retry, or an admin) never repeats it. */
+/**
+ * One email per swap and person, so running the job twice (a retry, or an admin) never repeats it.
+ * Queued (email/queue.ts); `queued` counts the emails queued this run (or sent, without a queue). */
 export const shipDayEmailId = (swapId: string, userId: string) => `shipday_${swapId}_${userId}`;
 
 /**
@@ -25,18 +26,13 @@ export async function sendShipDayReminders(log: Log, day = todayUtc()) {
     const makerIds = [...new Set(pairs.filter((a) => !a.ShippedAt).map((a) => a.MakerId))];
     const users = await getMany<UserDoc>(col.users, makerIds);
     const makers: Recipient[] = makerIds.filter((id) => users.has(id)).map((id) => ({ userId: id, email: users.get(id)!.Email }));
-    const email = shipDayEmail(toSwap(doc), config.appBaseUrl);
-    let skipped = 0;
-    const { sent, failed } = await sendToMany(
-      makers,
-      async (m) => {
-        if (!(await sendUserMailOnce(shipDayEmailId(swapId, m.userId), m, 'ship_reminder', swapId, email))) skipped++;
-      },
+    const { queued, skipped, failed } = await queueEmails(
+      swapId,
+      makers.map((m) => ({ emailId: shipDayEmailId(swapId, m.userId), to: m, template: 'ship_day' })),
       log,
     );
-    const emailed = sent - skipped;
-    if (emailed > 0) await col.swaps.doc(swapId).update({ ShipReminderEmailedAt: now() });
-    const result = { swapId, title: doc.Title, makers: makers.length, emailed, alreadySent: skipped, failed };
+    if (queued > 0) await col.swaps.doc(swapId).update({ ShipReminderEmailedAt: now() });
+    const result = { swapId, title: doc.Title, makers: makers.length, queued, alreadySent: skipped, failed };
     log.info(result, 'Ship-by reminders');
     results.push(result);
   }

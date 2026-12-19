@@ -56,6 +56,16 @@ export const config = {
     // What the scheduler's OIDC tokens are issued for (deploy.sh uses the same value).
     audience: `${appBaseUrl}/api/jobs`,
   },
+  tasks: {
+    // The Cloud Tasks queue that bulk emails go through (see email/queue.ts). It sets one send rate for
+    // every API instance. Unset (compose, e2e): bulk emails are sent in the request instead.
+    queue: process.env.TASKS_QUEUE || undefined,
+    location: process.env.TASKS_LOCATION || undefined,
+    // The service account the queue signs its calls with, and the audience of those tokens.
+    invokerEmail: process.env.TASKS_INVOKER_EMAIL || undefined,
+    audience: `${appBaseUrl}/api/tasks`,
+    url: `${appBaseUrl}/api/tasks/send-email`,
+  },
   google: {
     enabled: Boolean(googleClientId && googleClientSecret),
     clientId: googleClientId,

@@ -83,12 +83,15 @@ test('the publish summary counts people and pairings, and publishing happens onc
     makersConfirmed: 0,
     pairingsShipped: 0,
     makersShipped: 0,
+    publishEmails: null,
   });
 
   const res = await publish(late);
   expect(res.status()).toBe(200);
   const published = await res.json();
-  expect(published).toEqual({ publishedAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/), emailed: 2, failed: 0 });
+  expect(published).toEqual({ publishedAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/), queued: 2, failed: 0 });
+  // Without a queue (compose), the emails are sent before the reply, one per maker.
+  expect((await summary(late)).publishEmails).toEqual({ pending: 0, sent: 2, failed: 0 });
 
   // Publishing again is refused and changes nothing.
   expect((await publish(late)).status()).toBe(409);
@@ -174,19 +177,19 @@ test('sending a new tracking number replaces the old one', async () => {
 test('confirm and shipping reminders each skip people reminded in the last day, separately', async () => {
   // Abe hasn't confirmed making for Maker; Maker and Zed have nothing to confirm (Zed makes for nobody).
   const confirm1 = await remind(late, [maker, abe, zed, abe]);
-  expect(await confirm1.json()).toEqual({ sent: 1, failed: 0, skippedRecent: 0, skippedConfirmed: 2 });
+  expect(await confirm1.json()).toEqual({ queued: 1, failed: 0, skippedRecent: 0, skippedConfirmed: 2 });
   await nextSecond();
 
   // A confirm reminder doesn't hold back a shipping one. Maker still has Zed to ship.
   const ship1 = await remind(late, [maker, abe, zed], 'ship');
-  expect(await ship1.json()).toEqual({ sent: 2, failed: 0, skippedRecent: 0, skippedShipped: 1 });
+  expect(await ship1.json()).toEqual({ queued: 2, failed: 0, skippedRecent: 0, skippedShipped: 1 });
 
-  expect(await (await remind(late, [maker, abe])).json()).toEqual({ sent: 0, failed: 0, skippedRecent: 1, skippedConfirmed: 1 });
-  expect(await (await remind(late, [maker, abe], 'ship')).json()).toEqual({ sent: 0, failed: 0, skippedRecent: 2, skippedShipped: 0 });
+  expect(await (await remind(late, [maker, abe])).json()).toEqual({ queued: 0, failed: 0, skippedRecent: 1, skippedConfirmed: 1 });
+  expect(await (await remind(late, [maker, abe], 'ship')).json()).toEqual({ queued: 0, failed: 0, skippedRecent: 2, skippedShipped: 0 });
 
   // Being reminded in one swap doesn't count in another: Maker hasn't shipped to Cy in Early.
   await nextSecond();
-  expect(await (await remind(early, [maker], 'ship')).json()).toEqual({ sent: 1, failed: 0, skippedRecent: 0, skippedShipped: 0 });
+  expect(await (await remind(early, [maker], 'ship')).json()).toEqual({ queued: 1, failed: 0, skippedRecent: 0, skippedShipped: 0 });
 
   // The members list shows when each kind was last sent.
   const [m, a, z] = [await member(late, maker), await member(late, abe), await member(late, zed)];

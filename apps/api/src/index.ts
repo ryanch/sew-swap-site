@@ -11,6 +11,7 @@ import { makeRoutes } from './routes/makes';
 import { podRoutes } from './routes/pods';
 import { profileRoutes } from './routes/profile';
 import { swapRoutes } from './routes/swaps';
+import { taskRoutes } from './routes/tasks';
 
 async function main() {
   // trustProxy: Cloud Run (and the local Vite/nginx proxy) sit in front of the API.
@@ -29,6 +30,7 @@ async function main() {
   await app.register(makeRoutes);
   await app.register(helperRoutes);
   await app.register(jobRoutes);
+  await app.register(taskRoutes);
 
   // Cloud Run sends SIGTERM before stopping an instance.
   for (const signal of ['SIGTERM', 'SIGINT'] as const) {

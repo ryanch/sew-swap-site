@@ -121,7 +121,7 @@ test('the admin is warned about unpaired people, confirms twice, and publishes',
     d.accept();
   });
   await panel.getByRole('button', { name: 'Yes, publish makers' }).click();
-  await expect(panel.getByText('Makers published. We emailed 2 people.')).toBeVisible();
+  await expect(panel.getByText("Makers published. We're emailing 2 people.")).toBeVisible();
   await expect(panel.getByText(/Makers were published on/)).toBeVisible();
   await expect(panel.getByText('0 of 2 makers have confirmed.')).toBeVisible();
 
@@ -277,7 +277,7 @@ test('the manager sees who has not confirmed and sends reminders in batches', as
   const excludeIds = await listEmailIds(makers.Ben.email);
   admin.once('dialog', (d) => d.accept());
   await admin.getByRole('button', { name: 'Send reminder to 1 person' }).click();
-  await expect(admin.getByText('Sent 1 reminder.')).toBeVisible();
+  await expect(admin.getByText('Sending 1 reminder.')).toBeVisible();
   await expect(ben.getByText(/Last reminded/)).toBeVisible();
   const reminder = await waitForEmail(makers.Ben.email, /^Reminder: please confirm/, { excludeIds });
   expect(reminder.text).toContain('/makes');
@@ -286,7 +286,7 @@ test('the manager sees who has not confirmed and sends reminders in batches', as
   const again = await admin.request.post(`/api/swaps/${swapId}/reminders`, {
     data: { userIds: [makers.Amy.userId, makers.Ben.userId] },
   });
-  expect(await again.json()).toEqual({ sent: 0, failed: 0, skippedRecent: 1, skippedConfirmed: 1 });
+  expect(await again.json()).toEqual({ queued: 0, failed: 0, skippedRecent: 1, skippedConfirmed: 1 });
   // A batch has at most 50 people, and only managers can send.
   const tooMany = Array.from({ length: 51 }, (_, i) => `id-${i}`);
   expect((await admin.request.post(`/api/swaps/${swapId}/reminders`, { data: { userIds: tooMany } })).status()).toBe(400);

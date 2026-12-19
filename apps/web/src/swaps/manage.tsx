@@ -305,7 +305,10 @@ export function PersonPicker({
   );
 }
 
-/** The swap's publish status, from GET …/publish. Managers only. */
+/** How often the panel checks on publish emails that are still going out. */
+const PUBLISH_EMAILS_POLL_MS = 3000;
+
+/** The swap's publish status, from GET …/publish. Managers only. Keeps checking while publish emails go out. */
 export function usePublishSummary(swapId: string) {
   const [summary, setSummary] = useState<PublishSummary | null>(null);
   const [error, setError] = useState('');
@@ -316,7 +319,37 @@ export function usePublishSummary(swapId: string) {
   useEffect(() => {
     reload();
   }, [swapId]);
+  const sending = (summary?.publishEmails?.pending ?? 0) > 0;
+  useEffect(() => {
+    if (!sending) return;
+    const timer = setTimeout(reload, PUBLISH_EMAILS_POLL_MS);
+    return () => clearTimeout(timer);
+  }, [summary]);
   return { summary, error, reload };
+}
+
+/** Where the publish emails stand, in plain words. */
+function PublishEmails({ emails }: { emails: NonNullable<PublishSummary['publishEmails']> }) {
+  const total = emails.pending + emails.sent + emails.failed;
+  if (total === 0) return null;
+  return (
+    <>
+      {emails.pending > 0 ? (
+        <p className="notice" role="status">
+          Emailing makers: {emails.sent} of {total} sent so far. This can take a few minutes. You can leave this page.
+        </p>
+      ) : (
+        <p>
+          Publish emails: {emails.sent} of {total} sent.
+        </p>
+      )}
+      {emails.failed > 0 && (
+        <p className="error" role="alert">
+          {emails.failed === 1 ? '1 email' : `${emails.failed} emails`} could not be sent. Send them a reminder to try again.
+        </p>
+      )}
+    </>
+  );
 }
 
 /** The gaps a manager should know about before publishing, in plain words. */
@@ -376,11 +409,11 @@ export function PublishPanel({
     setBusy(true);
     setError('');
     try {
-      const r = await api<{ emailed: number; failed: number }>(`/api/swaps/${swapId}/publish`, {
+      const r = await api<{ queued: number; failed: number }>(`/api/swaps/${swapId}/publish`, {
         method: 'POST',
         body: { confirm: true },
       });
-      setNotice(`Makers published. We emailed ${peopleCount(r.emailed)}.${r.failed ? ` ${r.failed} emails could not be sent. Send them a reminder to try again.` : ''}`);
+      setNotice(`Makers published. We're emailing ${peopleCount(r.queued + r.failed)}.`);
       setStep('idle');
       onPublished();
     } catch (e) {
@@ -396,6 +429,7 @@ export function PublishPanel({
         <h2>Makers published</h2>
         {notice && <p className="notice">{notice}</p>}
         <p>Makers were published on {formatTimestamp(summary.publishedAt)}.</p>
+        {summary.publishEmails && <PublishEmails emails={summary.publishEmails} />}
         <p>
           <strong>
             {summary.makersConfirmed} of {summary.makers} makers have confirmed.

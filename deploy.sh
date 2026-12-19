@@ -74,14 +74,16 @@ export CLOUDSDK_CORE_DISABLE_PROMPTS=1
 
 NUM=$(gcloud projects describe "$PROJECT" --format='value(projectNumber)')
 SA=$API@$PROJECT.iam.gserviceaccount.com
-# Cloud Scheduler signs its calls to the API's job routes as this account (see src/routes/jobs.ts).
+# Cloud Scheduler signs its calls to the API's job routes as this account (see src/routes/jobs.ts),
+# and Cloud Tasks its calls to the email task route (src/routes/tasks.ts).
 SCHED=sew-swap-scheduler
 SCHED_SA=$SCHED@$PROJECT.iam.gserviceaccount.com
 APP_BASE_URL=${APP_BASE_URL:-https://$WEB-$NUM.$REGION.run.app}
 
 step "Turning on the Google Cloud services (the first run takes a minute or two)"
 gcloud services enable run.googleapis.com firestore.googleapis.com secretmanager.googleapis.com \
-  cloudbuild.googleapis.com artifactregistry.googleapis.com compute.googleapis.com cloudscheduler.googleapis.com
+  cloudbuild.googleapis.com artifactregistry.googleapis.com compute.googleapis.com cloudscheduler.googleapis.com \
+  cloudtasks.googleapis.com
 
 step "Firestore database"
 if gcloud firestore databases describe --database='(default)' >/dev/null 2>&1; then
@@ -97,7 +99,7 @@ fi
 step "Service accounts"
 gcloud iam service-accounts describe "$SA" >/dev/null 2>&1 \
   || gcloud iam service-accounts create "$API" --display-name="Sew Swap API"
-# Needs no roles: the API checks the token Cloud Scheduler signs as it.
+# Needs no roles: the API checks the tokens Cloud Scheduler and Cloud Tasks sign as it.
 gcloud iam service-accounts describe "$SCHED_SA" >/dev/null 2>&1 \
   || gcloud iam service-accounts create "$SCHED" --display-name="Sew Swap scheduled jobs"
 retry gcloud projects add-iam-policy-binding "$PROJECT" --condition=None \
@@ -105,6 +107,24 @@ retry gcloud projects add-iam-policy-binding "$PROJECT" --condition=None \
 # Deploying from source builds the images with the default compute service account.
 retry gcloud projects add-iam-policy-binding "$PROJECT" --condition=None \
   --member="serviceAccount:$NUM-compute@developer.gserviceaccount.com" --role=roles/run.builder >/dev/null
+
+step "Email queue (Cloud Tasks)"
+# Bulk emails (publishing makers, reminders, the daily jobs) go through this queue, one task per email
+# (src/email/queue.ts). Its rate holds across every API instance, so together they stay under the SES
+# limit (14 a second); single emails such as sign-in links go out directly, in the gap left over.
+QUEUE=email-sends
+QUEUE_ARGS=(--location "$REGION" --max-dispatches-per-second "$SMTP_MAX_PER_SECOND" --max-concurrent-dispatches 10
+  --max-attempts 5 --min-backoff 10s --max-backoff 300s)
+if gcloud tasks queues describe "$QUEUE" --location "$REGION" >/dev/null 2>&1; then
+  gcloud tasks queues update "$QUEUE" "${QUEUE_ARGS[@]}" >/dev/null
+else
+  retry gcloud tasks queues create "$QUEUE" "${QUEUE_ARGS[@]}" >/dev/null
+fi
+# The API adds tasks, signed as the scheduler account, so it may act as that account.
+retry gcloud tasks queues add-iam-policy-binding "$QUEUE" --location "$REGION" \
+  --member="serviceAccount:$SA" --role=roles/cloudtasks.enqueuer >/dev/null
+retry gcloud iam service-accounts add-iam-policy-binding "$SCHED_SA" \
+  --member="serviceAccount:$SA" --role=roles/iam.serviceAccountUser >/dev/null
 
 # secret NAME "prompt": asks for the value only the first time, then lets the API read it.
 secret() {
@@ -143,6 +163,9 @@ yaml SMTP_MAX_PER_SECOND "$SMTP_MAX_PER_SECOND"
 yaml SMTP_USER "$SMTP_USER"
 yaml MAIL_FROM "$MAIL_FROM"
 yaml JOBS_INVOKER_EMAIL "$SCHED_SA"
+yaml TASKS_QUEUE "$QUEUE"
+yaml TASKS_LOCATION "$REGION"
+yaml TASKS_INVOKER_EMAIL "$SCHED_SA"
 [ -n "${GOOGLE_CLIENT_ID-}" ] && yaml GOOGLE_CLIENT_ID "$GOOGLE_CLIENT_ID"
 
 step "Building and deploying the API (a few minutes)"
@@ -153,9 +176,8 @@ API_URL=$(gcloud run services describe "$API" --region "$REGION" --format='value
 step "Daily jobs (Cloud Scheduler)"
 # progress-post-reminders emails makers on the swap's progress post day; ship-reminders emails makers
 # who haven't marked their package shipped on the ship-by day. 16:00 UTC is 8am Pacific and still
-# the same date across the US. Retries are safe: nobody is emailed twice. The jobs start 15 minutes
-# apart so they never send at once: each API instance caps its own send rate (SMTP_MAX_PER_SECOND),
-# and two instances sending together could pass the SES limit.
+# the same date across the US. Retries are safe: nobody is emailed twice. The jobs only queue their
+# emails (the email queue above sets the send rate); they start 15 minutes apart anyway.
 for ENTRY in progress-post-reminders:0 ship-reminders:15; do
   JOB=${ENTRY%%:*} MINUTE=${ENTRY##*:}
   JOB_ARGS=(--location "$REGION" --schedule "$MINUTE 16 * * *" --time-zone UTC

@@ -204,6 +204,8 @@ export type PublishSummary = {
   pairingsShipped: number;
   /** Makers who have shipped to everyone they make for. */
   makersShipped: number;
+  /** Once published: the emails telling makers, still going out (pending), sent, or failed. */
+  publishEmails: { pending: number; sent: number; failed: number } | null;
 };
 
 export const MAX_REMINDERS_PER_BATCH = 50;
